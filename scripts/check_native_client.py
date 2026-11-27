@@ -491,7 +491,7 @@ async def career_ui(exe):
             await asyncio.sleep(.15)
             friend.click(72)
             await until(lambda:hub.db.career.active(friend.name)["engine"]==1,"upgrade applied")
-            first.click(26); first.combo(68,1); first.text(18,"Career Night"); first.click(19)
+            first.click(26); first.text(18,"Career Night"); first.click(68)
             meet=await until(lambda:next(iter(hub.meets.values()),None),"created career board")
             friend.click(26)
             await until(lambda:friend.count(16)==1,"public career room"); friend.click(17)

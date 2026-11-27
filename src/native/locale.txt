@@ -11,6 +11,8 @@
 Название комнаты|Room name|Nombre de sala|房间名
 Войти в комнату|Join room|Entrar en la sala|加入房间
 Создать|Create|Crear|创建
+Создать аркадную комнату|Create Arcade Room|Crear sala Arcade|创建街机房间
+Создать карьерную комнату|Create Career Room|Crear sala Carrera|创建生涯房间
 Выйти из комнаты|Leave room|Salir de la sala|离开房间
 Готов|Ready|Listo|准备
 Старт|Start|Iniciar|开始

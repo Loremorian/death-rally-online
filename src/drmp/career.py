@@ -140,7 +140,7 @@ class Career:
         poor=con.execute("SELECT w.name,w.money FROM wallets w JOIN career_history USING(name) ORDER BY money,name LIMIT 1").fetchone()
         wreck=con.execute("SELECT name,wrecks FROM career_history WHERE wrecks>0 ORDER BY wrecks DESC,name LIMIT 1").fetchone()
         best=None
-        for name,car,e,t,a in con.execute("SELECT g.name,car,engine,tire,armour FROM garage g JOIN career_history USING(name) ORDER BY g.name,car"):
+        for name,car,e,t,a in con.execute("SELECT name,car,engine,tire,armour FROM garage ORDER BY name,car"):
             worth=PRICES[car]+sum(sum(costs[:level]) for costs,level in zip(PARTS[car],(e,t,a)))
             if best is None or worth>best[2]: best=[name,car,worth]
         return dict(type="server_stats",online=online,peak=con.execute("SELECT coalesce(max(peak),0) FROM server_counts").fetchone()[0],

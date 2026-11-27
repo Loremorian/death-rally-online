@@ -1,5 +1,5 @@
     void initCareerUI() {
-        combo(RoomType);
+        button(RoomType,L"Создать карьерную комнату");
         for(int i=0;i<3;++i) button(ClearBotsFirst+i,L"Сбросить ботов");
         button(GarageTab,L"Гараж"); button(PaperTab,L"Газета"); button(ServerStats,L"Сервер");
         button(BuyCar,L"Купить"); button(DriveCar,L"Выбрать"); button(RepairCar,L"Ремонт");

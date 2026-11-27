@@ -284,7 +284,7 @@ class Client {
         for (int id : std::initializer_list<int>{Rooms, WinList, LapList})
             add(id, L"LISTBOX", L"", LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER);
         button(Join, L"Войти в комнату");
-        button(Create, L"Создать");
+        button(Create, L"Создать аркадную комнату");
         button(Leave, L"Выйти из комнаты");
         button(Ready, L"Готов");
         button(Start, L"Старт");
@@ -351,10 +351,6 @@ class Client {
     void applyLanguage() {
         label(main,language.tr(L"Death Rally — лобби"));
         for (auto &[id,key] : captions) label(h(id),language.tr(key));
-        int roomType=selected(RoomType);
-        SendMessageW(h(RoomType),CB_RESETCONTENT,0,0);
-        item(RoomType,language.tr(L"Аркада")); item(RoomType,language.tr(L"Карьера"));
-        select(RoomType,std::max(roomType,0));
         for (auto &[id,key] : hints) SendMessageW(h(id),EM_SETCUEBANNER,TRUE,(LPARAM)language.tr(key).c_str());
         for (int id : {int(Mode),int(BotCar),int(BotFirst),int(BotFirst)+1,int(BotFirst)+2}) {
             int active=selected(id);
@@ -418,7 +414,7 @@ class Client {
                 chosen = int(visibleRooms.size());
             visibleRooms.push_back(r);
             bool career=r["mode"].string_value()=="career";
-            wstring row = name + L" · " + language.tr(career?L"Карьера":L"Аркада") + L" " + std::to_wstring(r["players"].int_value()) + (career?L"/12":L"/4");
+            wstring row = wstring(career ? L"[Career] " : L"[Arcade] ") + name + L" " + std::to_wstring(r["players"].int_value()) + (career?L"/12":L"/4");
             SendMessageW(h(Rooms), LB_ADDSTRING, 0, (LPARAM)row.c_str());
         }
         if (!visibleRooms.empty()) {
@@ -430,7 +426,7 @@ class Client {
         int i = int(SendMessageW(h(Rooms), LB_GETCURSEL, 0, 0));
         return online() && !joined() && !atBoard() && i >= 0 && i < (int)visibleRooms.size() &&
                visibleRooms[i]["state"].string_value() == "waiting" &&
-               visibleRooms[i]["players"].int_value() < 4;
+               visibleRooms[i]["players"].int_value() < (visibleRooms[i]["mode"].string_value()=="career" ? 12 : 4);
     }
     void layout() {
         if (!initialized || IsIconic(main))
@@ -476,24 +472,25 @@ class Client {
         } else {
             place(Login, 492, 19, 118, 32);
             text(34, 83, 214, 32, language.tr(L"Комнаты"), 2);
-            if(!joined() && !atBoard()) place(RoomType,131,83,117,110);
             place(Filter, 34, 122, 214, 27);
-            place(Rooms, 34, 158, 214, 373);
+            place(Rooms, 34, 158, 214, 336);
             // Fit twenty complete rows even at the smallest supported window scale.
-            SendMessageW(h(Rooms), LB_SETITEMHEIGHT, 0, std::max(1, (pos(373) - 4) / 20));
+            SendMessageW(h(Rooms), LB_SETITEMHEIGHT, 0, std::max(1, (pos(336) - 4) / 20));
             if (visibleRooms.empty())
-                text(34, 533, 214, 18, language.tr(L"Подходящих комнат нет"), 1, muted);
+                text(34, 496, 214, 18, language.tr(L"Подходящих комнат нет"), 1, muted);
             if (joined() || atBoard())
-                place(Leave, 34, 554, 214, 29);
+                place(Leave, 34, 517, 214, 29);
             else
-                place(Join, 34, 554, 214, 29);
-            place(Title, 34, 589, 132, 26);
-            place(Create, 172, 588, 76, 28);
+                place(Join, 34, 517, 214, 29);
+            place(Title, 34, 551, 214, 26);
+            place(Create, 34, 582, 214, 28);
+            place(RoomType, 34, 613, 214, 28);
             enable(Create, !joined() && !atBoard());
+            enable(RoomType, !joined() && !atBoard());
             enable(Title, !joined() && !atBoard());
             enable(Join, canJoin());
             label(h(Account), caption(h(Nick)) + L"  ·  " + language.tr(newAccount ? L"Зарегистрирован" : L"В сети"));
-            place(Account, 34, 640, 230, 20);
+            place(Account, 34, 648, 230, 18);
             text(34, 661, 133, 18, ip, 1, muted);
             place(Ping, 169, 660, 94, 20);
         }
@@ -1095,11 +1092,11 @@ class Client {
             net.send(Obj{{"type", "join"}, {"room", visibleRooms[i]["id"]}});
             return;
         }
-        if (id == Create && online() && !joined()) {
+        if ((id == Create || id == RoomType) && online() && !joined() && !atBoard()) {
             if (customPreset)
                 creating = cfg;
-            if(selected(RoomType)==1) creating.reset();
-            net.send(Obj{{"type", "create"}, {"title", utf8(caption(h(Title)))},{"mode",selected(RoomType)==1?"career":"arcade"}});
+            if(id==RoomType) creating.reset();
+            net.send(Obj{{"type", "create"}, {"title", utf8(caption(h(Title)))},{"mode",id==RoomType?"career":"arcade"}});
             return;
         }
         if (id == Ready) {
