@@ -13,7 +13,7 @@ from drmp.settings import RIVALS, RIVAL_MODELS
 
 
 class CareerTests(unittest.IsolatedAsyncioTestCase):
-    async def test_fourth_place_keeps_collected_cash(self):
+    async def test_fourth_place_forfeits_collected_cash(self):
         db=Accounts(":memory:")
         self.addCleanup(db.db.close)
         await db.login("DRIVER","password123")
@@ -26,10 +26,16 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             before=db.career.view("DRIVER")["money"]
             receipt=db.finish(match,cars,[[1,500]]*4,[0]*4,[11,0,0,0])["DRIVER"]
             self.assertEqual(receipt["earned"],0)
-            self.assertEqual(receipt["pickups"],11*value)
-            self.assertEqual(receipt["money"],before+11*value)
-            self.assertEqual(db.career.view("DRIVER")["money"],before+11*value)
+            self.assertEqual(receipt["pickups"],0)
+            self.assertEqual(receipt["money"],before)
+            self.assertEqual(db.career.view("DRIVER")["money"],before)
             self.assertEqual(db.finish(match,cars,[[1,500]]*4,[0]*4,[11,0,0,0]),{})
+            cars[0][3],cars[3][3]=3,4
+            match["id"] += "-third"
+            receipt=db.finish(match,cars,[[1,500]]*4,[0]*4,[11,0,0,0])["DRIVER"]
+            self.assertEqual(receipt["pickups"],11*value)
+            self.assertEqual(receipt["money"],before+receipt["earned"]+11*value)
+            cars[0][3],cars[3][3]=4,3
 
     async def test_garage_payout_damage_duels_and_reset(self):
         db=Accounts(":memory:")

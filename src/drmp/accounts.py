@@ -135,8 +135,9 @@ class Accounts:
                 finished = bool(car[4] and count == cfg["laps"])
                 if match.get("mode")=="career" and not bot:
                     payout = PRIZES[match["tier"]][car[3]-1] if finished and damage[index]<100 else 0
+                    pickups = cash_units[index]*PICKUP_VALUE[match["tier"]] if cash_units and car[3] != 4 else 0
                     receipts[slot["name"]] = self.career.settle(slot["name"],model,damage[index],payout,
-                        cash_units[index]*PICKUP_VALUE[match["tier"]] if cash_units else 0)
+                        pickups)
                 self.db.execute("""INSERT INTO driver_stats(name,races,finished,podiums,laps,multiplayer)
                     VALUES(?,1,?,?,?,?) ON CONFLICT(name) DO UPDATE SET races=races+1,
                     finished=finished+excluded.finished, podiums=podiums+excluded.podiums,
