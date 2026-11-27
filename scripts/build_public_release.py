@@ -1,0 +1,97 @@
+"""Build v0.0.1 downloads from curated files and freshly packaged executables."""
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from uuid import uuid4
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from build_client import ROOT, build_client
+from build_portable import main as build_portable
+
+VERSION = "0.0.1"
+PREFIX = f"Death-Rally-Online-{VERSION}"
+REPO = "https://github.com/Loremorian/death-rally-online/blob/main/"
+
+
+def archive(path, source):
+    with ZipFile(path, "w", ZIP_DEFLATED) as out:
+        for file in sorted(source.rglob("*")):
+            if file.is_file():
+                out.write(file, file.relative_to(source.parent))
+
+
+def guides(folder):
+    shutil.copyfile(ROOT/"LICENSE", folder/"LICENSE")
+    shutil.copyfile(ROOT/"docs/QUICKSTART.md", folder/"QUICKSTART.md")
+    credits = (ROOT/"CREDITS.md").read_text(encoding="utf-8")
+    credits = re.sub(r"\]\(((?:licenses|docs|src)/[^)]+)\)", lambda m: "]("+REPO+m[1]+")", credits)
+    (folder/"CREDITS.md").write_text(credits, encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--portable", type=Path, help="Fresh output from build_portable.py")
+    args = parser.parse_args()
+    portable = args.portable.resolve() if args.portable else build_portable()
+    target = ROOT / f"build/public-v{VERSION}"
+    target.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT/"build", prefix="public-package-") as tmp:
+        stage = Path(tmp)
+        client = stage/"Client"
+        client.mkdir()
+        private = portable/"Client"
+        filenames = json.loads((private/"assets.json").read_text())["files"]
+        for name in ("assets.json","DreeRally.exe",*(n for n in filenames if n.startswith(("lang/","mods/")))):
+            dest = client/name
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(private/name, dest)
+        shutil.copytree(private/"licenses",client/"licenses",ignore=shutil.ignore_patterns("Death-Rally-EULA.txt"))
+        guides(client)
+        build_client(client/"DreeClient.exe", bundled_art=False)
+        subprocess.run([sys.executable,"-m","PyInstaller","--onefile","--noupx","--console","--log-level","WARN",
+                        "--paths",str(ROOT/"src"),"--distpath",str(client),"--workpath",str(stage/"work"),
+                        "--specpath",str(stage),"--name","PrepareClient",str(ROOT/"scripts/prepare_public_client.py")],check=True)
+        for extra in client.glob("*.lib"):
+            extra.unlink()
+        archive(stage/f"{PREFIX}-Windows-Client.zip",client)
+        server = stage/"Server"
+        server.mkdir()
+        for name in ("Dree-Server.exe","assets.json"):
+            shutil.copy2(portable/"Server"/name,server/name)
+        shutil.copytree(portable/"Server/_internal",server/"_internal")
+        guides(server)
+        archive(stage/f"{PREFIX}-Windows-Server.zip",server)
+        linux = stage/f"{PREFIX}-Linux-Server.zip"
+        shutil.copyfile(portable/"Dree-Server-Linux.zip",linux)
+        with ZipFile(linux,"a",ZIP_DEFLATED) as out:
+            for name in ("QUICKSTART.md","CREDITS.md","LICENSE"):
+                out.write(server/name,name)
+        sums = []
+        for path in sorted(stage.glob(PREFIX+"-*.zip")):
+            with ZipFile(path) as out:
+                assert out.testzip() is None
+                for name in out.namelist():
+                    entry=Path(name)
+                    assert entry.name.lower() not in {"identity.pem","server.log","client.ini","game.log","dr.cfg"}
+                    assert entry.suffix.lower() not in {".bpa",".haf",".sqlite",".sqlite3",".db",".key"}
+            sums.append(hashlib.sha256(path.read_bytes()).hexdigest()+"  "+path.name)
+            # Copy into the public directory before renaming. Files moved
+            # directly from a private Windows temp directory retain its ACL.
+            upload = target / (".upload-" + uuid4().hex)
+            try:
+                shutil.copyfile(path, upload)
+                upload.replace(target/path.name)
+            finally:
+                upload.unlink(missing_ok=True)
+        (target/"SHA256SUMS.txt").write_text("\n".join(sums)+"\n",encoding="ascii")
+    print(target)
+
+
+if __name__ == "__main__":
+    main()

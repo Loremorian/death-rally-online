@@ -1,0 +1,29 @@
+{
+  "engine": {
+    "repository": "https://github.com/enriquesomolinos/DreeRally.git",
+    "branch": "0.3.x",
+    "commit": "ea22c42338c87df7e1a26ba51f4dc2384113b0d8"
+  },
+  "reference": {
+    "repository": "https://github.com/urxp/dRally.git",
+    "commit": "920d85a7f3c3b95abb685bc26b5f6d67a2f4b982",
+    "license": "MIT"
+  },
+  "downloads": [
+    {
+      "file": "zig.zip",
+      "url": "https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip",
+      "sha256": "d859994725ef9402381e557c60bb57497215682e355204d754ee3df75ee3c158"
+    },
+    {
+      "file": "SDL2.tar.gz",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.tar.gz",
+      "sha256": "b188d165dc4a0372042bff3d0c18e9bb90772581e92a7b8b47b521b47714f75c"
+    },
+    {
+      "file": "SDL2_net.tar.gz",
+      "url": "https://github.com/libsdl-org/SDL_net/releases/download/release-2.2.0/SDL2_net-devel-2.2.0-mingw.tar.gz",
+      "sha256": "369829e06c509d5e001fabdcbe006ff3efa934f3825dc0ae1b076f5ce9c183c4"
+    }
+  ]
+}

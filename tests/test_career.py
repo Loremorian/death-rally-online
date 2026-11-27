@@ -1,0 +1,183 @@
+import asyncio
+import random
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+from check_service import Service
+from drmp.accounts import Accounts
+from drmp.career import TRACK_POOLS
+from drmp.race import Race
+from drmp.settings import RIVALS, RIVAL_MODELS
+
+
+class CareerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_garage_payout_damage_duels_and_reset(self):
+        db=Accounts(":memory:")
+        self.addCleanup(db.db.close)
+        for name in ("ACE","PAL"):
+            await db.login(name,"password123")
+        career=db.career
+        def shop(car,item,rev=None):
+            with db.db:
+                career.purchase("ACE",dict(car=car,item=item,revision=career.view("ACE")["revision"] if rev is None else rev))
+        with self.assertRaises(ValueError): shop(1,"buy")
+        self.assertEqual(career.view("ACE")["money"],100)
+        self.assertFalse(career.view("ACE")["cars"][1]["owned"])
+        ids=["ACE","PAL",RIVALS[0],RIVALS[1]]
+        def race(ident,tier,damage,cash=None):
+            slots=[dict(name=n,kind="human",loadout=career.active(n)) if i<2 else dict(name=n,kind="bot")
+                   for i,n in enumerate(ids)]
+            match=dict(id=ident,settings=dict(track=2,car=0,laps=1,bot_cars=[5,5,-1]),mode="career",tier=tier,slots=slots)
+            return db.finish(match,[[0,0,1,i+1,int(d!=100)] for i,d in enumerate(damage)],
+                             [[1,1500+i] if d<100 else [0,0] for i,d in enumerate(damage)],damage,cash)
+        receipt=race("first",0,[24,0,0,0],[11,1,10,0])
+        self.assertEqual(receipt["ACE"]["pickups"],550)
+        self.assertEqual(receipt["PAL"]["pickups"],50)
+        self.assertEqual(career.view("ACE")["money"],1400)
+        self.assertEqual(race("first",0,[24,0,0,0],[11,1,10,0]),{})
+        self.assertEqual(db.career.duel("PAL","ACE"),[0,1])
+        self.assertEqual(db.career.duel("ACE",RIVALS[0]),[1,0])
+        self.assertEqual(career.news()["stories"][0]["winner"],"ACE")
+        shop(0,"repair")
+        self.assertEqual(career.active("ACE")["damage"],14)
+        self.assertEqual(career.view("ACE")["money"],1378)
+        rev=career.view("ACE")["revision"]
+        shop(0,"armour",rev)
+        with self.assertRaises(ValueError): shop(0,"repair",rev)
+        race("second",1,[14,0,0,0])
+        shop(1,"buy"); shop(1,"drive")
+        self.assertEqual(career.active("ACE")["armour"],0)
+        race("third",0,[100,0,0,0])
+        self.assertEqual(career.active("ACE"),dict(car=0,engine=0,tire=0,armour=1,damage=14))
+        reset=race("last",0,[100,0,0,0],[10,0,0,0])
+        self.assertTrue(reset["ACE"]["game_over"])
+        self.assertEqual(career.view("ACE")["money"],100)
+        self.assertEqual(career.active("ACE"),dict(car=0,engine=0,tire=0,armour=0,damage=0))
+        self.assertEqual(race("last",0,[100,0,0,0]),{})
+        self.assertEqual(db.profile("ACE")["races"],4)
+        self.assertEqual(career.stats(0)["wreck"],("ACE",2))
+        self.assertEqual(career.stats(0)["races"],4)
+
+    async def test_signup_deadline_and_single_driver_departure(self):
+        hub=Service(countdown=20,assets="a"*64)
+        port=await hub.listen(port=0)
+        writers=[]
+        try:
+            for name in ("FIRST","FRIEND"):
+                _,writer,_=await hub.client(port,name,"a"*64,enter=False)
+                writers.append(writer)
+            first,friend=hub.online.values()
+            hub.action(first,dict(type="create",mode="career"))
+            meet=hub.visitors[first.id]
+            lane=meet.heats[0]
+            hub.action(friend,dict(type="join",room=meet.id))
+            meet.recruit(1,target=lane)
+            meet.recruit(1,target=meet.heats[1])
+            with self.assertRaises(ValueError):
+                hub.action(friend,dict(type="clear_bots",tier=0))
+            self.assertEqual(meet.packet()["host"],first.id)
+            hub.action(first,dict(type="clear_bots",tier=0))
+            self.assertEqual(lane.signups,[])
+            self.assertTrue(meet.heats[1].signups)
+            meet.recruit(1,target=lane)
+            hub.action(first,dict(type="heat",tier=0))
+            self.assertEqual(lane.state,"boarding")
+            hub.action(first,dict(type="clear_bots",tier=0))
+            self.assertEqual(list(lane.players),[first.id])
+            self.assertTrue(meet.packet()["heats"][0]["open"])
+            async with asyncio.timeout(4):
+                while not lane.race: await asyncio.sleep(.02)
+            self.assertEqual(sum(s["kind"]=="bot" for s in lane.race.match["slots"]),3)
+            with self.assertRaises(ValueError):
+                hub.action(first,dict(type="clear_bots",tier=0))
+            hub.action(first,dict(type="reset"))
+            hub.action(first,dict(type="board"))
+            hub.action(friend,dict(type="leave"))
+            hub.action(first,dict(type="heat",tier=1))
+            async with asyncio.timeout(.7):
+                while not meet.heats[1].race: await asyncio.sleep(.01)
+            self.assertEqual(meet.heats[1].race.match["settings"]["laps"],5)
+        finally:
+            for w in writers: w.close()
+            await asyncio.gather(*(w.wait_closed() for w in writers),return_exceptions=True)
+            await hub.close()
+
+    def test_cash_reports_agree_at_finish(self):
+        def finish(second):
+            race=Race(dict(id="R",mode="career",settings=dict(laps=1)),["A","B"],None)
+            race.tick=351
+            for who in race.players:
+                race.report(who,dict(type="loaded",id="R"))
+            cars=[[0,0,1,i+1,0] for i in range(4)]
+            base=dict(id="R",hash=99,cars=cars,laps=[[0,0] for _ in cars])
+            for t in range(70,351,70):
+                for who in race.players:
+                    race.report(who,dict(base,type="checkpoint",tick=t))
+            msg=dict(base,type="done",tick=351,damage=[0]*4)
+            race.report("A",dict(msg,cash_units=[11,1,0,0]))
+            race.report("B",dict(msg,cash_units=second))
+            return race
+        self.assertEqual(finish([11,1,0,0]).cash_units,[11,1,0,0])
+        self.assertTrue(finish([0,1,0,0]).error)
+        for bad in ([11,True,0,0],[-1,0,0,0],[0]*3,[2**30]*4):
+            with self.assertRaises(ValueError): finish(bad)
+
+    async def test_three_parallel_heats_and_two_boards(self):
+        hub=Service(countdown=0,assets="a"*64)
+        port=await hub.listen(port=0)
+        writers=[]
+        try:
+            peers=[]
+            for i in range(5):
+                r,w,hello=await hub.client(port,f"TEST{i}","a"*64,enter=False)
+                writers.append(w)
+                peers.append(hub.online[f"TEST{i}"])
+            def act(p,kind,**more): hub.action(p,dict(type=kind,**more))
+            act(peers[0],"create",mode="career",title="A")
+            a=hub.visitors[peers[0].id]
+            act(peers[4],"create",mode="career",title="B")
+            self.assertEqual(len(hub.meets),2)
+            for p in peers[1:4]: act(p,"join",room=a.id)
+            a.random=random.Random(14)
+            for _ in range(20): a.recruit(1)
+            before=[h.signups[:] for h in a.heats]
+            ranks=[i for row in before for i in row]
+            self.assertEqual(len(ranks),9)
+            self.assertEqual(len(set(ranks)),9)
+            for tier,h in enumerate(a.heats):
+                self.assertIn(h.settings["track"],TRACK_POOLS[tier])
+                self.assertTrue(all((0,1,3)[tier]<=RIVAL_MODELS[i]<=(2,3,5)[tier] for i in h.signups))
+            for tier,h in enumerate(a.heats):
+                self.assertEqual(h.settings["laps"],4+tier)
+            with self.assertRaises(ValueError): act(peers[0],"heat",tier=0,track=0)
+            for p,t in zip(peers,(0,1,2,0)):
+                act(p,"heat",tier=t,track=a.heats[t].settings["track"])
+            for command in ("settings","ready","start"):
+                with self.assertRaises(ValueError): act(peers[0],command)
+            await asyncio.sleep(.05)
+            self.assertEqual(hub.presence(),dict(online=5,racing=4))
+            for tier,h in enumerate(a.heats):
+                match=h.race.match
+                humans=2 if tier==0 else 1
+                self.assertEqual([s["rival"] for s in match["slots"][humans:]],before[tier][:4-humans])
+                self.assertTrue(all(s["loadout"]["car"]==0 for s in match["slots"][:humans]))
+            # A rematch requires both humans and reuses the previous rivals under a fresh match ID.
+            lane=a.heats[0]
+            original=lane.race.match
+            act(peers[0],"reset")
+            lane.previous=original
+            act(peers[0],"rematch")
+            self.assertIsNone(lane.race)
+            act(peers[3],"rematch")
+            await asyncio.sleep(.05)
+            self.assertNotEqual(lane.race.match["id"],original["id"])
+            self.assertEqual(lane.race.match["slots"],original["slots"])
+            self.assertTrue(all(h.race is None for h in hub.visitors[peers[4].id].heats))
+            self.assertEqual(hub.db.career.stats(5)["races"],0)
+            with self.assertRaises(ValueError): act(peers[0],"shop",item="repair",car=0,revision=0)
+        finally:
+            for w in writers: w.close()
+            await asyncio.gather(*(w.wait_closed() for w in writers),return_exceptions=True)
+            await hub.close()

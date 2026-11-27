@@ -1,0 +1,244 @@
+Лицензии|Licenses|Licencias|许可证
+Подключение|Connection|Conexión|连接
+Адрес сервера|Server address|Dirección del servidor|服务器地址
+Сервер:порт|Server:port|Servidor:puerto|服务器:端口
+Ник игрока|Player name|Apodo|玩家昵称
+Ник|Nickname|Apodo|昵称
+Пароль|Password|Contraseña|密码
+Запомнить пароль|Remember password|Recordar contraseña|记住密码
+Войти на сервер|Connect|Conectar|连接服务器
+Поиск комнаты|Find a room|Buscar sala|查找房间
+Название комнаты|Room name|Nombre de sala|房间名
+Войти в комнату|Join room|Entrar en la sala|加入房间
+Создать|Create|Crear|创建
+Выйти из комнаты|Leave room|Salir de la sala|离开房间
+Готов|Ready|Listo|准备
+Старт|Start|Iniciar|开始
+Сброс|Reset|Reiniciar|重置
+Одиночная гонка с ботами|Solo race with bots|Carrera con bots|单人对战电脑
+Заезд|Race|Carrera|比赛
+Рейтинги|Rankings|Clasificación|排行榜
+Как у игроков|Match players|Como el jugador|与玩家相同
+Общая машина|Default car|Coche común|默认赛车
+Like original|Like original|Como el original|原版风格
+Мины|Mines|Minas|地雷
+Шипастый бампер|Spiked bumper|Parachoques con púas|尖刺保险杠
+Комнаты|Rooms|Salas|房间
+Войдите на сервер, чтобы увидеть свободные комнаты.|Connect to see rooms you can join.|Conéctate para ver las salas disponibles.|连接服务器后可查看开放房间。
+Подходящих комнат нет|No matching rooms|No hay salas disponibles|没有匹配的房间
+Отключиться|Disconnect|Desconectar|断开连接
+Подключение…|Connecting…|Conectando…|正在连接…
+Топ-100 по победам|Top 100 by wins|Los 100 con más victorias|胜场排名前 100
+Топ-15 по кругу|Top 15 lap times|Las 15 mejores vueltas|最快单圈前 15
+Трасса|Track|Circuito|赛道
+Машина|Car|Coche|赛车
+Цвет кузова|Paint|Color|车身颜色
+Настройки заезда|Race setup|Ajustes de carrera|比赛设置
+Круги|Laps|Vueltas|圈数
+Механика ботов|Bot AI|IA de los bots|电脑对手 AI
+Мотор|Engine|Motor|引擎
+Шины|Tires|Neumáticos|轮胎
+Броня|Armor|Blindaje|装甲
+Оснащение|Equipment|Equipamiento|装备
+Состав заезда|Starting grid|Parrilla de salida|参赛车手
+Машины ботов|Bot cars|Coches de los bots|电脑对手用车
+Машина ботов|Default bot car|Coche de los bots|默认对手赛车
+Ожидает|Waiting|Esperando|等待中
+Снять готовность|Unready|Cancelar|取消准备
+Онлайн|Online|En línea|在线
+Гоняет|Racing|En carrera|比赛中
+Выберите трассу для одиночной гонки или войдите на сервер.|Pick a track to race solo or connect to a server.|Elige un circuito para jugar en solitario o conéctate a un servidor.|选择赛道进行单人比赛，或连接服务器。
+Для просмотра рейтингов войдите на сервер.|Connect to view the rankings.|Conéctate para ver la clasificación.|连接服务器后可查看排行榜。
+Проверка файлов игры и подключение…|Checking game files and connecting…|Verificando archivos y conectando…|正在检查游戏文件并连接…
+Соединение закрыто.|Disconnected.|Conexión cerrada.|连接已断开。
+Аккаунт создан. Выберите комнату или создайте свою.|Account created. Join or create a room.|Cuenta creada. Entra en una sala o crea una.|账户已创建。请加入或创建房间。
+Вход выполнен. Выберите комнату.|Signed in. Choose a room.|Sesión iniciada. Elige una sala.|登录成功。请选择房间。
+Вы вышли из комнаты.|You left the room.|Has salido de la sala.|已离开房间。
+Заезд остановлен. Можно подготовить следующий.|Race stopped. You can set up the next race.|Carrera detenida. Puedes preparar la siguiente.|比赛已停止。可以准备下一场。
+Вы в комнате «{}». Когда будете готовы, нажмите «Готов».|You joined “{}”. Press Ready when you're set.|Estás en «{}». Pulsa Listo cuando quieras empezar.|已加入“{}”。就绪后请点击“准备”。
+Все готовы. Старт через {} с.|All ready. Starting in {} s.|Todos listos. Salida en {} s.|全部就绪，{} 秒后开始。
+Одиночная гонка · {}|Solo race · {}|Carrera en solitario · {}|单人比赛 · {}
+Идёт гонка.|Race in progress.|Carrera en curso.|比赛进行中。
+Финиш!{}|Finish!{}|¡Meta!{}|完赛！{}
+Пока нет результатов|No results yet|Aún no hay resultados|暂无成绩
+Первое подключение|First connection|Primera conexión|首次连接
+Сверьте SHA-256 с отпечатком в консоли сервера:|Compare SHA-256 with the fingerprint in the server console.|Compara el SHA-256 con la huella de la consola del servidor.|请与服务器控制台中的 SHA-256 指纹核对。
+Отпечаток совпадает?|Does the fingerprint match?|¿Coincide la huella?|指纹是否匹配？
+Красный|Red|Rojo|红色
+Синий|Blue|Azul|蓝色
+Жёлтый|Yellow|Amarillo|黄色
+Зелёный|Green|Verde|绿色
+Оранжевый|Orange|Naranja|橙色
+Бирюзовый|Turquoise|Turquesa|青色
+Фиолетовый|Purple|Morado|紫色
+Розовый|Pink|Rosa|粉色
+Death Rally — лобби|Death Rally — Lobby|Death Rally — Salas|Death Rally — 大厅
+Введите пароль длиной от 8 до 128 знаков.|Enter a password of 8 to 128 characters.|Introduce una contraseña de 8 a 128 caracteres.|请输入 8 至 128 个字符的密码。
+Ник — от 1 до 11 знаков латиницей, внутри допустимы цифры, пробел, дефис и подчёркивание.|Use 1–11 Latin characters. Digits, spaces, hyphens and underscores are allowed inside the name.|Usa de 1 a 11 caracteres latinos. En el interior se admiten cifras, espacios, guiones y guiones bajos.|昵称限 1 至 11 个拉丁字符，中间可用数字、空格、连字符和下划线。
+Комната недоступна.|Room unavailable.|Sala no disponible.|房间不可用。
+Сначала выберите комнату.|Choose a room first.|Primero elige una sala.|请先选择房间。
+Сервер заполнен.|Server full.|Servidor lleno.|服务器已满。
+Обновите клиент игры.|Update your game client.|Actualiza el cliente.|请更新客户端。
+Версия игровых файлов не совпадает.|Game file versions differ.|Las versiones de los archivos de juego difieren.|游戏文件版本不一致。
+Версия игровых файлов отличается от комнаты.|Your game files differ from this room’s.|Tus archivos difieren de los de la sala.|你的游戏文件与房间版本不同。
+Этот игрок уже в сети.|This player is already online.|Este jugador ya está conectado.|该玩家已在线。
+Время ожидания истекло.|Connection timed out.|Tiempo de espera agotado.|连接超时。
+Слишком много попыток. Попробуйте позже.|Too many attempts. Try again later.|Demasiados intentos. Inténtalo más tarde.|尝试次数过多，请稍后再试。
+Не удалось создать комнату. Название — до 32 знаков.|Room creation failed. Use up to 32 characters.|No se pudo crear la sala. Usa hasta 32 caracteres.|创建房间失败。名称最多 32 个字符。
+Загрузка трассы…|Loading track…|Cargando circuito…|正在加载赛道…
+Пароль должен содержать от 8 до 128 символов.|Use a password of 8 to 128 characters.|Usa una contraseña de 8 a 128 caracteres.|密码须为 8 至 128 个字符。
+Сервер занят входом игроков. Попробуйте ещё раз.|Server busy with sign-ins. Try again.|Servidor ocupado con inicios de sesión. Inténtalo de nuevo.|服务器正在处理登录，请重试。
+Ник или пароль не подошёл.|Incorrect nickname or password.|Apodo o contraseña incorrectos.|昵称或密码不正确。
+Ник уже зарегистрирован. Войдите ещё раз.|Nickname already registered. Sign in again.|Apodo ya registrado. Vuelve a entrar.|昵称已注册，请重新登录。
+Неизвестная трасса или машина.|Unknown track or car.|Circuito o coche desconocido.|未知赛道或赛车。
+Не удалось подключиться к серверу.|Could not connect to the server.|No se pudo conectar al servidor.|无法连接服务器。
+Адрес сервера не найден.|Server address not found.|Dirección del servidor no encontrada.|找不到服务器地址。
+Подключение отменено.|Connection cancelled.|Conexión cancelada.|连接已取消。
+Отпечаток сервера изменился. Сверьте адрес и сертификат с администратором.|Server fingerprint changed. Verify the address and certificate with the administrator.|La huella del servidor ha cambiado. Verifica la dirección y el certificado con el administrador.|服务器指纹已更改。请与管理员核对地址和证书。
+Сервер перестал отвечать.|Server stopped responding.|El servidor dejó de responder.|服务器无响应。
+Соединение с сервером закрыто.|Server connection closed.|Conexión con el servidor cerrada.|服务器连接已关闭。
+Не удалось согласовать TLS с сервером.|TLS handshake failed.|Falló la negociación TLS.|TLS 握手失败。
+Некорректный порт.|Invalid port.|Puerto no válido.|端口无效。
+Укажите адрес и порт сервера.|Enter the server address and port.|Introduce la dirección y el puerto.|请输入服务器地址和端口。
+Файл отличается от сборки: {}|Game file mismatch: {}|El archivo no coincide: {}|游戏文件不匹配：{}
+Этот цвет сейчас недоступен.|This color is unavailable.|Este color no está disponible.|此颜色不可用。
+Настройки доступны до старта.|Settings can be changed before the start.|Los ajustes se pueden cambiar antes de la salida.|可在开赛前更改设置。
+Сервер не предъявил сертификат.|Server provided no certificate.|El servidor no presentó certificado.|服务器未提供证书。
+Ошибка параметров TLS.|TLS parameter error.|Error de parámetros TLS.|TLS 参数错误。
+Ошибка шифрования TLS.|TLS encryption error.|Error de cifrado TLS.|TLS 加密错误。
+Соединение TLS закрыто.|TLS connection closed.|Conexión TLS cerrada.|TLS 连接已关闭。
+Ошибка сокета.|Socket error.|Error de socket.|套接字错误。
+Не удалось открыть файл игры.|Could not open a game file.|No se pudo abrir un archivo del juego.|无法打开游戏文件。
+Движок завершился до финиша.|The engine exited before the finish.|El motor se cerró antes de la meta.|比赛结束前引擎已退出。
+Не удалось запустить DreeRally.exe.|Could not start DreeRally.exe.|No se pudo iniciar DreeRally.exe.|无法启动 DreeRally.exe。
+Слишком длинное сообщение сервера.|Server message too large.|Mensaje del servidor demasiado largo.|服务器消息过长。
+Соединение прервано при отправке.|Connection lost while sending.|Conexión perdida durante el envío.|发送时连接中断。
+Неизвестный ответ сервера.|Unknown server response.|Respuesta del servidor desconocida.|未知的服务器响应。
+Windows не удалось открыть TLS.|Windows could not initialize TLS.|Windows no pudo iniciar TLS.|Windows 无法初始化 TLS。
+Слишком большое сообщение.|Message too large.|Mensaje demasiado largo.|消息过长。
+Слишком большой пакет TLS.|TLS packet too large.|Paquete TLS demasiado grande.|TLS 数据包过大。
+Не удалось сохранить результат в базе сервера.|Server could not save the result.|El servidor no pudo guardar el resultado.|服务器无法保存成绩。
+Ошибка сохранения пароля.|Failed to save password.|Error al guardar la contraseña.|保存密码失败。
+Ошибка хранилища паролей Windows.|Windows password store error.|Error del almacén de contraseñas de Windows.|Windows 密码库出错。
+Не удалось записать профиль Windows.|Could not write your Windows profile.|No se pudo guardar el perfil de Windows.|无法写入 Windows 用户配置。
+Недоступен профиль Windows.|Windows profile unavailable.|Perfil de Windows no disponible.|Windows 用户配置不可用。
+Потерян такт гонки.|Race tick lost.|Se perdió un paso de la simulación.|比赛模拟步丢失。
+Утрачен контрольный такт.|Checkpoint tick lost.|Se perdió un paso de control.|检查点模拟步丢失。
+Неполный состав гонки.|Incomplete starting grid.|Parrilla de salida incompleta.|参赛阵容不完整。
+Не удалось выделить память заезда.|Could not allocate race memory.|No se pudo asignar memoria para la carrera.|无法分配比赛所需内存。
+Не удалось создать каталог заезда.|Could not create the race directory.|No se pudo crear la carpeta de la carrera.|无法创建比赛目录。
+Не удалось открыть музыкальный канал.|Could not open the music channel.|No se pudo abrir el canal de música.|无法打开音乐通道。
+Не удалось создать идентификатор заезда.|Could not create a race ID.|No se pudo crear el identificador de carrera.|无法创建比赛编号。
+Некорректный JSON.|Invalid JSON.|JSON no válido.|JSON 无效。
+Ожидался объект.|Object expected.|Se esperaba un objeto.|需要对象。
+Этот уровень недоступен для выбранной машины.|Upgrade unavailable for this car.|Mejora no disponible para este coche.|此车无法使用该升级。
+Некорректные настройки заезда.|Invalid race settings.|Ajustes de carrera no válidos.|比赛设置无效。
+Неизвестная команда.|Unknown command.|Comando desconocido.|未知命令。
+Нет описания сборки.|Missing build manifest.|Falta el manifiesto de la versión.|缺少版本清单。
+Нет памяти для камеры.|Could not allocate camera memory.|No hay memoria para la cámara.|无法分配摄像机内存。
+Нет окружения Windows.|Windows environment unavailable.|Entorno de Windows no disponible.|Windows 环境不可用。
+Некорректный путь в описании сборки.|Invalid path in the build manifest.|Ruta no válida en el manifiesto.|版本清单中的路径无效。
+Ошибка SHA-256.|SHA-256 error.|Error de SHA-256.|SHA-256 错误。
+Игрок отсутствует в составе.|Player missing from starting grid.|Falta el jugador en la parrilla.|玩家不在参赛名单中。
+Некорректное имя гонщика.|Invalid driver name.|Nombre de piloto no válido.|车手名称无效。
+Некорректное значение в настройках сервера.|Invalid value in server settings.|Valor no válido en los ajustes del servidor.|服务器设置中的值无效。
+Некорректная трасса, машина или число кругов.|Invalid track, car or lap count.|Circuito, coche o número de vueltas no válido.|赛道、赛车或圈数无效。
+Некорректная команда.|Invalid command.|Comando no válido.|命令无效。
+Слишком длинное сообщение.|Message too long.|Mensaje demasiado largo.|消息过长。
+В лобби|Back to lobby|Volver a la sala|返回大厅
+Профили гонщиков|Driver profiles|Perfiles de pilotos|车手档案
+Найти|Search|Buscar|查找
+Мой профиль|My profile|Mi perfil|我的档案
+Пинг|Ping|Ping|延迟
+Зарегистрирован|Registered|Registrado|已注册
+В сети|Online|En línea|在线
+{} мс|{} ms|{} ms|{} 毫秒
+Результаты заезда|Race results|Resultados de la carrera|比赛结果
+Бот|Bot|Bot|电脑车手
+Игрок|Player|Jugador|玩家
+Профиль гонщика|Driver profile|Perfil de piloto|车手档案
+Загрузка…|Loading…|Cargando…|加载中…
+Гонщик не найден.|Driver not found.|Piloto no encontrado.|未找到车手。
+Статистика|Statistics|Estadísticas|统计
+Достижения|Achievements|Logros|成就
+Победы за всё время|All-time wins|Victorias totales|累计胜场
+Заезды|Races played|Carreras disputadas|参赛场次
+Финиши|Finishes|Carreras completadas|完赛场次
+Подиумы|Podiums|Podios|前三名次数
+Пройденные круги|Laps completed|Vueltas completadas|已完成圈数
+Заезды с соперниками онлайн|Races with other players|Carreras con otros jugadores|多人对战场次
+Первая победа|First victory|Primera victoria|首场胜利
+Десять подиумов|Ten podiums|Diez podios|十次登上领奖台
+Круг на каждой трассе|A lap on every track|Una vuelta en cada circuito|每条赛道完成一圈
+Круг на каждой машине|A lap in every car|Una vuelta con cada coche|每款赛车完成一圈
+Победы и рекорды круга учтены за всё время. Подробная статистика ведётся с обновления профилей.|Wins and lap records include earlier races. Detailed counters start with the profile update.|Las victorias y los récords de vuelta incluyen carreras anteriores. Los demás contadores empiezan con la actualización de perfiles.|胜场与圈速纪录包含早期比赛。详细统计从车手档案更新起开始记录。
+Авто|Auto|Auto|自动
+Как у игрока|Same as player|Igual al jugador|与玩家相同
+Портрет|Portrait|Retrato|头像
+Выберите портрет|Choose your portrait|Elige tu retrato|选择车手头像
+Шлем|Visor|Visera|面罩
+Гаечка|Wrench|Llave|小扳手
+Ветеран|Veteran|Veterano|老将
+Искра|Spark|Chispa|火花
+Механик|Mechanic|Mecánico|修车师傅
+Альтушка|Alt girl|Alternativa|另类女孩
+Скуф|Garage regular|Habitual del taller|车库老哥
+Это имя классического соперника. Выберите другой ник.|That name belongs to a classic rival. Choose another nickname.|Ese nombre pertenece a un rival clásico. Elige otro apodo.|此昵称属于经典对手，请选用其他昵称。
+Имя закреплено за соперником. Прежний аккаунт теперь называется {}.|This name belongs to a classic rival. The existing account is now called {}.|Este nombre pertenece a un rival clásico. La cuenta anterior ahora se llama {}.|此昵称属于经典对手。原账号已更名为 {}。
+Здесь учтены заезды этого соперника во всех комнатах сервера.|Includes this rival’s races across all rooms on this server.|Incluye las carreras de este rival en todas las salas del servidor.|统计该对手在本服务器所有房间中的比赛。
+Аркада|Arcade|Arcade|街机
+Карьера|Career|Carrera|生涯
+Гараж|Garage|Garaje|车库
+Газета|Gazette|Gaceta|报纸
+Сервер|Server|Servidor|服务器
+Новички|Rookie|Novatos|新手
+Продвинутые|Advanced|Avanzados|进阶
+Профи|Pro|Profesionales|专业
+Купить|Buy|Comprar|购买
+Выбрать|Drive|Conducir|出赛
+Ремонт|Repair|Reparar|维修
+К заездам|Race signups|Inscripciones|报名大厅
+Реванш|Rematch|Revancha|再赛
+Реванш · ждём остальных|Rematch requested · waiting for the other drivers|Revancha solicitada · esperando a los demás|已申请再赛，等待其他车手
+Записаться|Sign up|Inscribirse|报名
+Заезд идёт|Racing|En carrera|比赛中
+На старте|Selected|Seleccionado|已选
+В гараже|Owned|En propiedad|已拥有
+Урон|Damage|Daños|损伤
+Призовые|Prize money|Premio|奖金
+Конец игры · Vagabond и $100|Game over · fresh Vagabond and $100|Fin del juego · Vagabond nuevo y $100|生涯结束 · 重新获得 Vagabond 和 $100
+Личный счёт|Head-to-head|Cara a cara|交手战绩
+Доска почёта сервера|Server hall of fame|Salón de la fama del servidor|服务器荣誉榜
+Завершено заездов|Completed races|Carreras terminadas|已完成比赛
+Рекорд онлайна|Peak online|Récord de jugadores en línea|最高在线人数
+Богач карьеры|Richest career driver|Piloto más rico|最富有车手
+Больше всего сгоревших машин|Most cars wrecked|Más coches destruidos|报废车辆最多
+Самая дорогая машина|Most valuable car|Coche más valioso|价值最高的赛车
+Гаражная газета|The Garage Gazette|La Gaceta del Garaje|车库日报
+Первый выпуск выйдет после финиша.|The first edition goes to press after a race finish.|El primer número sale después de una carrera.|首期将在比赛结束后发行。
+{} побеждает на трассе|{} wins at|{} gana en|{} 夺冠于
+Второе место|Runner-up|Segundo puesto|亚军
+Обновите гараж.|Refresh the garage.|Actualiza el garaje.|请刷新车库。
+Недостаточно денег.|Not enough cash.|Dinero insuficiente.|余额不足。
+Покупка недоступна.|Purchase unavailable.|Compra no disponible.|无法购买。
+Снимите готовность, чтобы изменить машину.|Unready before changing your car.|Cancela el estado listo para cambiar de coche.|请取消准备状态再更换赛车。
+Трасса недоступна в этой лиге.|Track unavailable in this league.|Circuito no disponible en esta liga.|此赛道不属于当前组别。
+Выберите заезд для записи.|Choose a race to enter.|Elige una carrera para inscribirte.|选择要报名的比赛。
+Рекорд круга|Lap record|Récord de vuelta|圈速纪录
+На мели|Lowest balance|Menor saldo|余额最低
+Из вашего гаража|From your garage|De tu garaje|来自你的车库
+Мастерская|Workshop|Taller|维修车间
+Бесконечные мины|Unlimited mines|Minas ilimitadas|无限地雷
+Бесконечное ускорение|Unlimited turbo|Turbo ilimitado|无限加速
+Fun · вне зачёта|Fun · unranked|Fun · sin clasificar|Fun · 不计分
+С любой из этих настроек заезд проходит вне зачёта для всех гонщиков.|Either option makes the race unranked for every driver.|Con cualquiera de estas opciones la carrera no puntúa para ningún piloto.|开启任意一项，全体车手的本场成绩均不计入统计。
+В мастерскую|To workshop|Al taller|返回车间
+Сбросить ботов|Clear bots|Quitar bots|清空电脑车手
+Подобрано|Collected|Recogido|拾取金额
+Только админ комнаты может сбросить заезд.|Only the host can clear the grid.|Solo el anfitrión puede despejar la parrilla.|只有房主能清空发车名单。
+Заезд уже стартует.|The race is already starting.|La carrera ya está empezando.|比赛已经开始。
+Некорректный отчёт о собранных деньгах.|Invalid cash pickup report.|Informe de dinero recogido no válido.|拾取金额报告无效。
+Баланс|Cash|Saldo|余额
+Исправна|Repaired|Sin daños|完好
+Список заездов обновился. Выберите заезд ещё раз.|The race board has changed. Choose a race again.|La cartelera ha cambiado. Elige otra vez.|赛程已更新，请重新选择。
+В карьере условия заезда задаёт лига. Запись сразу запускает гонку.|The league sets the race conditions. Signing up starts the race.|La liga fija las condiciones. La carrera empieza al inscribirse.|职业比赛规则由组别决定，报名后即开赛。
