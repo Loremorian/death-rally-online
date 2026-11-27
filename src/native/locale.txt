@@ -248,3 +248,12 @@ Fun · вне зачёта|Fun · unranked|Fun · sin clasificar|Fun · 不计�
 Исправна|Repaired|Sin daños|完好
 Список заездов обновился. Выберите заезд ещё раз.|The race board has changed. Choose a race again.|La cartelera ha cambiado. Elige otra vez.|赛程已更新，请重新选择。
 В карьере условия заезда задаёт лига. Запись сразу запускает гонку.|The league sets the race conditions. Signing up starts the race.|La liga fija las condiciones. La carrera empieza al inscribirse.|职业比赛规则由组别决定，报名后即开赛。
+
+В магазин|Black market|Mercado negro|黑市
+Чёрный рынок|Black market|Mercado negro|黑市
+Ракетное топливо|Rocket fuel|Combustible de cohete|火箭燃料
+Саботаж|Sabotage|Sabotaje|破坏
+Куплено|Purchased|Comprado|已购买
+На один заезд|For the next race|Para la próxima carrera|仅限下一场
+Начать заезды|Start races|Iniciar carreras|开始比赛
+Ожидаем старта админа.|Waiting for the host to start.|Esperando al anfitrión.|等待房主开始比赛。

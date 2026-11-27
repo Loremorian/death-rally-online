@@ -94,6 +94,7 @@ static unsigned career_roll(unsigned *seed) {
 int drmp_dree_quickrace(void) {
     int i, enabled = 0, track = 1, car = 0, laps = 4;
     int engine = 0, tire = 0, armour = 0;
+    int equipment[4]={0}, sabotage_damage[4]={0};
     int mines = 0, spikes = 0;
     int bot_car = -1;
     int bot_cars[3] = {-1,-1,-1};
@@ -112,6 +113,11 @@ int drmp_dree_quickrace(void) {
         if (!strcmp(__argv[i], "--track") && i+1 < __argc) track = number(__argv[++i], 1, 9);
         else if (!strcmp(__argv[i], "--car") && i+1 < __argc) car = number(__argv[++i], 0, 5);
         else if (!strcmp(__argv[i], "--bot-car") && i+1 < __argc) bot_car = number(__argv[++i], -1, 5);
+        else if (!strcmp(__argv[i], "--equipment") && i+3 < __argc) {
+            int driver=number(__argv[++i],0,3);
+            equipment[driver]=number(__argv[++i],0,7);
+            sabotage_damage[driver]=number(__argv[++i],0,49);
+        }
         else if (!strcmp(__argv[i], "--driver") && i+6 < __argc) {
             int *d = loadouts_by_slot[number(__argv[++i],0,3)];
             d[0] = number(__argv[++i],0,5);
@@ -205,7 +211,10 @@ int drmp_dree_quickrace(void) {
         }
         p->useWeapons = 1;
         p->mines = (mines || drmp_unlimited_mines) ? 8 : 0;
-        p->spikes = spikes;
+        p->spikes = spikes || (equipment[i] & 2);
+        if (equipment[i] & 1) p->mines=8;
+        p->rocket = !!(equipment[i] & 4);
+        if (p->damage < sabotage_damage[i]) p->damage=sabotage_damage[i];
         p->difficulty = i < (drmp_humans ? drmp_humans : 1) ? 3 : 1;
         p->r = colors[i][0]; p->g = colors[i][1]; p->b = colors[i][2];
         if (bot) {

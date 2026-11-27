@@ -78,6 +78,7 @@ class Room:
         return {"type": "lobby", "room": self.id, "title": self.title, "bot_names": [f"Бот {i+1}" for i in range(4-len(self.players))], "state": self.state, "host": self.host_id,
                 "players": drivers, "mode":self.mode, "tier":self.tier,"signed":[RIVALS[i] for i in self.signups] if self.meet else [],
                 "tracks":TRACK_POOLS[self.tier] if self.mode=="career" else list(range(1,10)),
+                "meet_host": next(iter(self.meet.players),None) if self.meet else None,
                 "prizes": PRIZES[self.tier], "rematch":self.mode == "arcade" and self.previous is not None,
                 "bots": 4 - len(self.players), "settings": self.settings,
                 "settings_ack": self.settings_ack,
@@ -128,6 +129,8 @@ class Room:
             self.clear_rematch()
             slots += [dict(slot=i, kind="bot", rival=rival, name=RIVALS[rival])
                       for i, rival in enumerate(rivals, len(slots))]
+            if self.meet:
+                self.apply_supplies(slots)
             for slot, color in zip(slots, grid_colors([p.color for p in self.players.values()])):
                 slot["color"] = color
             self.state = "racing"
@@ -146,6 +149,25 @@ class Room:
         finally:
             if self.start_task is asyncio.current_task():
                 self.start_task = None
+
+    def apply_supplies(self, slots):
+        career=self.hub.db.career
+        with career.db:
+            for slot in slots:
+                if slot["kind"] == "human":
+                    model=slot["loadout"]["car"]
+                    slot["supplies"]=career.equipped(slot["name"],model)
+                    career.db.execute("DELETE FROM supplies WHERE name=? AND car=?",(slot["name"],model))
+            # Online ranking uses wins. Break ties by car class and classic grid rank.
+            def priority(slot):
+                bot=slot["kind"]=="bot"
+                wins=self.hub.db.profile(slot["name"])["wins"]
+                model=RIVAL_MODELS[slot["rival"]] if bot else slot["loadout"]["car"]
+                return wins,model,-slot.get("rival",20)
+            for buyer in slots:
+                if "sabotage" in buyer.get("supplies",()):
+                    target=max((s for s in slots if s is not buyer),key=priority)
+                    target["sabotage_damage"]=max(target.get("sabotage_damage",0),25+secrets.randbelow(25))
 
     def stop_race(self):
         if self.race_task:

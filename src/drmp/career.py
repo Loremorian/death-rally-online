@@ -13,6 +13,10 @@ PARTS = (
 REPAIR = (45,125,375,575,825,1625)
 PICKUP_VALUE = (50,60,80)  # Original values for a starting driver in each league.
 PRIZES = ((750,375,187,0),(3000,1500,375,0),(12000,6000,1500,0))
+SUPPLIES = ("mines","spikes","rocket","sabotage")
+# setUndergroundMarketPrices, in car model order.
+MARKET = ((150,200,275,250),(200,225,350,325),(450,500,675,550),
+          (500,550,625,570),(1250,1750,2250,2125),(2525,2750,3275,2625))
 TRACK_POOLS = ((1,8,6,4,5),(6,4,5,3,9,2),(3,9,2,7))
 
 
@@ -26,6 +30,7 @@ class Career:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS wallets(name TEXT PRIMARY KEY,money INTEGER NOT NULL DEFAULT 100,
                 active INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS supplies(name TEXT, car INTEGER, item TEXT, PRIMARY KEY(name,car,item));
             CREATE TABLE IF NOT EXISTS garage(name TEXT,car INTEGER,engine INTEGER NOT NULL DEFAULT 0,
                 tire INTEGER NOT NULL DEFAULT 0,armour INTEGER NOT NULL DEFAULT 0,damage INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(name,car));
@@ -60,7 +65,10 @@ class Career:
             next_prices = [costs[level] if level<len(costs) else 0 for costs,level in zip(PARTS[car],details)]
             offers.append(dict(owned=car in owned,price=price,levels=details[:3],damage=details[3],
                                parts=next_prices,repair=repair_price(car,details[3])))
-        return dict(type="garage",money=money,active=active,revision=revision,cars=offers)
+        return dict(type="garage",money=money,active=active,revision=revision,cars=offers,market=dict(zip(SUPPLIES,MARKET[active])),supplies=self.equipped(name,active))
+
+    def equipped(self,name,car):
+        return [r[0] for r in self.db.execute("SELECT item FROM supplies WHERE name=? AND car=? ORDER BY item",(name,car))]
 
     def purchase(self,name,msg):
         car,kind,rev = msg.get("car"),msg.get("item"),msg.get("revision")
@@ -68,7 +76,10 @@ class Career:
         if type(car) is not int or not 0 <= car < 6 or type(rev) is not int or rev != state["revision"]:
             raise ValueError("Обновите гараж.")
         offer = state["cars"][car]
-        if kind == "buy" and not offer["owned"]:
+        if kind in SUPPLIES and car==state["active"] and kind not in state["supplies"]:
+            cost=state["market"][kind]
+            self.db.execute("INSERT INTO supplies VALUES(?,?,?)",(name,car,kind))
+        elif kind == "buy" and not offer["owned"]:
             cost = offer["price"]
             self.db.execute("INSERT INTO garage(name,car) VALUES(?,?)",(name,car))
         elif kind == "drive" and offer["owned"]:

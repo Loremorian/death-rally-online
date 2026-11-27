@@ -1,4 +1,9 @@
+    static constexpr const char *supplyKeys[]={"mines","spikes","rocket","sabotage"};
+    static constexpr const wchar_t *supplyNames[]={L"Мины",L"Шипы",L"Ракетное топливо",L"Саботаж"};
     void initCareerUI() {
+        button(MarketButton,L"В магазин");
+        button(RoundStart,L"Начать заезды");
+        for(int i=0;i<4;++i) button(SupplyFirst+i,L"Купить");
         button(RoomType,L"Создать карьерную комнату");
         for(int i=0;i<3;++i) button(ClearBotsFirst+i,L"Сбросить ботов");
         button(GarageTab,L"Гараж"); button(PaperTab,L"Газета"); button(ServerStats,L"Сервер");
@@ -69,7 +74,7 @@
         if(atBoard()) {
             page=Page::Race;
             notice=L"Выберите заезд для записи.";
-        } else if(careerRoom() && waiting()) {
+        } else if(careerRoom() && (waiting() || room["state"].string_value()=="boarding")) {
             boardRequested=true;
             net.send(Obj{{"type","board"}});
         }
@@ -88,7 +93,9 @@
             text(630,y,305,35,cars[index_of(p["loadout"]["car"],0,5)],0,gold);
             y+=48;
         }
-        if(waiting()) place(ReturnBoard,728,546,255,42);
+        if(room["state"].string_value()=="boarding" && room["meet_host"].string_value()==player)
+            place(RoundStart,450,546,255,42);
+        if(waiting() || room["state"].string_value()=="boarding") place(ReturnBoard,728,546,255,42);
     }
     void layoutBoard() {
         panels.push_back({276,72,736,557});
@@ -97,7 +104,7 @@
         for(int i=0;i<3;++i) {
             const auto &heat=meet["heats"][i]; int x=294+234*i;
             panels.push_back({x,145,225,455});
-            text(x+10,163,200,36,language.tr(leagues[i]),2);
+            text(x+10,163,200,36,language.tr(leagues[i]),2,i==selectedHeat?gold:ink);
             int t=index_of(heat["track"],1,9);
             text(x+10,213,200,28,tracks[t-1],0,gold);
             text(x+10,239,202,18,language.tr(L"Призовые")+L"  $"+std::to_wstring(heat["purse"].int_value()),1,muted);
@@ -118,7 +125,7 @@
                 place(ClearBotsFirst+i,x+11,494,202,32);
             place(HeatFirst+i,x+11,538,202,39);
             bool waiting=heat["open"].bool_value();
-            label(h(HeatFirst+i),language.tr(waiting?L"Записаться":L"Заезд идёт"));
+            label(h(HeatFirst+i),language.tr(waiting?(meet["host"].string_value()==player?L"Начать заезды":L"Записаться"):L"Заезд идёт"));
             enable(HeatFirst+i,waiting);
         }
     }
@@ -173,8 +180,26 @@
         place(PaintSlider,379,573,245,25);
         enable(PaintSlider,can);
         if(atBoard() || (careerRoom() && waiting())) {
-            place(ReturnBoard,731,544,254,43);
+            place(MarketButton,731,544,254,43);
         }
+    }
+    void layoutMarket() {
+        panels.push_back({276,72,736,557});
+        text(298,94,440,42,language.tr(L"Чёрный рынок"),2);
+        if(!garage.is_object()) return;
+        text(715,94,270,42,balance(),0,gold,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+        text(298,162,680,40,cars[garage["active"].int_value()]+wstring(L"   ·   ")+language.tr(L"На один заезд"),0,gold);
+        for(int i=0;i<4;++i) {
+            int y=232+i*67;
+            int cost=garage["market"][supplyKeys[i]].int_value();
+            bool owned=false;
+            for(auto &entry:garage["supplies"].array_items()) if(entry.string_value()==supplyKeys[i]) owned=true;
+            text(314,y,400,44,language.tr(supplyNames[i]),0);
+            place(SupplyFirst+i,735,y,245,43);
+            label(h(SupplyFirst+i),owned?language.tr(L"Куплено"):L"$"+std::to_wstring(cost));
+            enable(SupplyFirst+i,!owned && cost>0 && cost<=garage["money"].int_value());
+        }
+        place(ReturnBoard,731,544,254,43);
     }
     void layoutStats() {
         panels.push_back({276,72,736,557});
@@ -245,6 +270,11 @@
             garageSelectActive=id==GarageTab; newsPage=0;
             net.send(Obj{{"type",id==GarageTab?"garage":id==PaperTab?"news":"server_stats"}});
         } else if(id==NewsPrev || id==NewsNext) newsPage=std::max(0,newsPage+(id==NewsNext?1:-1));
+        else if(id==MarketButton) page=Page::Market;
+        else if(id==RoundStart) net.send(Obj{{"type","start_round"}});
+        else if(page==Page::Market && id>=SupplyFirst && id<SupplyFirst+4) {
+            net.send(Obj{{"type","shop"},{"car",garage["active"]},{"revision",garage["revision"]},{"item",supplyKeys[id-SupplyFirst]}});
+        }
         else if(id==ReturnBoard || id==Rematch) {
             if(id==ReturnBoard) showBoard();
             else { net.send(Obj{{"type","rematch"}}); notice=L"Реванш · ждём остальных"; }
@@ -252,7 +282,8 @@
             net.send(Obj{{"type","clear_bots"},{"tier",id-ClearBotsFirst}});
         } else if(id>=HeatFirst && id<HeatFirst+3 && atBoard()) {
             int tier=id-HeatFirst;
-            Obj signup{{"type","heat"},{"tier",tier},{"track",meet["heats"][tier]["track"]}};
+            selectedHeat=tier;
+            Obj signup{{"type",meet["host"].string_value()==player?"start_round":"heat"},{"tier",tier},{"track",meet["heats"][tier]["track"]}};
             if(paintChosen) signup["paint"]=paletteIndex;
             net.send(signup);
         }

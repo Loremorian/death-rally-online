@@ -51,6 +51,9 @@ class LocalRace:
             cfg = match["settings"]
             paints = [str(s["paint"] if s.get("paint") is not None else PAINTS[s["color"]][1]) for s in match["slots"]]
             drivers = ["--pickup-value",str(cfg["pickup_value"])] if "pickup_value" in cfg else []
+            for i, entrant in enumerate(match["slots"]):
+                equipment=sum(bit for key,bit in (("mines",1),("spikes",2),("rocket",4)) if key in entrant.get("supplies",()))
+                drivers.extend(["--equipment",str(i),str(equipment),str(entrant.get("sabotage_damage",0))])
             for i, human in enumerate(humans):
                 if "loadout" in human:
                     d=human["loadout"]

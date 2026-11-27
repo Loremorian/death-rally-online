@@ -125,7 +125,6 @@ class Server:
             if not room.players and room.meet is None:
                 self.rooms.pop(room.id,None)
             elif not room.players:
-                room.meet.cancel_departure(room)
                 if abandoned: room.meet.next_board(room)
             room.broadcast(room.roster())
         p.ready = False
@@ -134,11 +133,13 @@ class Server:
             if not stay:
                 self.visitors.pop(p.id)
                 meet.players.pop(p.id)
+                for heat in meet.heats:
+                    if heat.state=="boarding":
+                        heat.broadcast(heat.roster())
             if not meet.players:
                 meet.close()
                 self.meets.pop(meet.id,None)
-            else:
-                meet.check_departures()
+
             meet.notify()
 
     def action(self, p, msg):
@@ -180,9 +181,18 @@ class Server:
                 room.broadcast(room.roster())
         elif kind=="clear_bots" and p.id in self.visitors:
             self.visitors[p.id].clear_bots(p,msg.get("tier"))
+        elif kind=="start_round" and p.id in self.visitors:
+            meet=self.visitors[p.id]
+            if p.id!=next(iter(meet.players),None):
+                raise ValueError("Только админ комнаты может начать заезды.")
+            if not room:
+                meet.signup(p,msg.get("tier"),msg.get("track"),msg.get("paint"))
+            elif room.state!="boarding":
+                raise ValueError("Запись закрыта.")
+            meet.start_round(p)
         elif kind=="heat" and not room and p.id in self.visitors:
             self.visitors[p.id].signup(p,msg.get("tier"),msg.get("track"),msg.get("paint"))
-        elif kind=="board" and p.id in self.visitors and (not room or room.state=="waiting"):
+        elif kind=="board" and p.id in self.visitors and (not room or room.state in ("waiting","boarding")):
             self.leave(p,stay=True)
         elif kind == "leave":
             self.leave(p)

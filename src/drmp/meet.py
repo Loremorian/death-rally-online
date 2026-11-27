@@ -13,7 +13,6 @@ class Meet:
         self.players={}
         self.random=secrets.SystemRandom()
         self.heats=[]
-        self.departures={}
         chosen=set()
         for tier,pool in enumerate(TRACK_POOLS):
             track=self.random.choice([t for t in pool if t not in chosen])
@@ -26,7 +25,7 @@ class Meet:
             self.heats.append(heat)
         self.timer=None
 
-    def recruit(self, divisor=150, *, target=None):
+    def recruit(self, divisor=300, *, target=None):
         # DOS ___3079ch / Dree addParticipantToRace: roll, choose a heat,
         # then sample a class-eligible, globally unused career rival.
         if self.random.randrange(divisor): return False
@@ -68,21 +67,17 @@ class Meet:
         heat.signups.clear()
         heat.broadcast(heat.roster())
 
-    def cancel_departure(self,heat):
-        timer=self.departures.pop(heat,None)
-        if timer: timer.cancel()
-
     def launch(self,heat):
-        self.cancel_departure(heat)
         if heat.state=="boarding" and heat.players:
             heat.state="waiting"
             heat.begin(delay=0)
             self.notify()
 
-    def check_departures(self):
-        pending_players=any(pid not in self.hub.members for pid in self.players)
-        for heat in list(self.departures):
-            if not pending_players or len(heat.players)==4:
+    def start_round(self,player):
+        if player.id != next(iter(self.players),None):
+            raise ValueError("Только админ комнаты может начать заезды.")
+        for heat in self.heats:
+            if heat.state=="boarding":
                 self.launch(heat)
 
     def packet(self):
@@ -144,10 +139,9 @@ class Meet:
         del heat.signups[4-len(heat.players):]
         if heat.state!="boarding":
             heat.state="boarding"
-            self.departures[heat]=asyncio.get_running_loop().call_later(3,self.launch,heat)
+
         heat.broadcast(heat.roster())
-        self.check_departures()
+
 
     def close(self):
         if self.timer: self.timer.cancel()
-        for heat in list(self.departures): self.cancel_departure(heat)

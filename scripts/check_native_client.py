@@ -496,9 +496,16 @@ async def career_ui(exe):
             friend.click(26)
             await until(lambda:friend.count(16)==1,"public career room"); friend.click(17)
             for cl in clients:
-                await until(lambda:user.IsWindowVisible(cl.control(75)) and user.IsWindowVisible(cl.control(70)),
+                await until(lambda:user.IsWindowVisible(cl.control(94)) and user.IsWindowVisible(cl.control(70)),
                             "workshop on entering career")
-                cl.click(75)
+                user.PostMessageW(cl.hwnd,0x100,13,0)
+                await until(lambda:user.IsWindowVisible(cl.control(95)),"black market")
+                if cl is friend:
+                    for item,control in (("mines",95),("spikes",96),("rocket",97),("sabotage",98)):
+                        cl.click(control)
+                        await until(lambda:item in hub.db.career.view(friend.name)["supplies"],"market purchase "+item)
+                        await until(lambda:not user.IsWindowEnabled(cl.control(control)),"purchase confirmed")
+                user.PostMessageW(cl.hwnd,0x100,13,0)
             await until(lambda:sum(len(h.signups) for h in meet.heats)>=3,"gradual signups",30)
             tier=next(i for i,h in enumerate(meet.heats) if h.signups)
             await until(lambda:user.IsWindowVisible(first.control(90+tier)),"host clear bots")
@@ -506,8 +513,9 @@ async def career_ui(exe):
             first.click(90+tier)
             await until(lambda:not meet.heats[tier].signups,"cleared selected heat")
             capture(first.hwnd,ROOT/"build/native-career-board.png")
-            for cl in clients:
-                cl.click(76)
+            for key in (0x27,0x25,13): user.PostMessageW(friend.hwnd,0x100,key,0)
+            await until(lambda:friend.name in [p.name for p in meet.heats[0].players.values()],"guest signed up")
+            user.PostMessageW(first.hwnd,0x100,13,0)
             lane=meet.heats[0]
             race=await until(lambda:lane.race,"career engine start")
             assert race.match["settings"]["laps"]==4
@@ -517,10 +525,13 @@ async def career_ui(exe):
             assert drivers[first.name]["loadout"]["car"]==0
             assert drivers[friend.name]["loadout"]["car"]==1
             assert drivers[friend.name]["loadout"]["engine"]==1
+            assert set(drivers[friend.name]["supplies"])=={"mines","spikes","rocket","sabotage"}
+            assert not hub.db.career.view(friend.name)["supplies"]
+            assert any(25<=s.get("sabotage_damage",0)<=49 for s in race.match["slots"])
             assert drivers[first.name]["avatar"]==6
             assert not race.error
             print("PASS two native career clients: purchased and upgraded Dervish vs stock Vagabond, matching checkpoints.",flush=True)
-            hub.action(hub.online[first.name],{"type":"reset"})
+            hub.action(lane.players[lane.host_id],{"type":"reset"})
             await until(lambda:not window(first.proc.pid,"DreeRaceNative"),"first heat ended")
             for cl in clients:
                 if user.IsIconic(cl.hwnd): user.ShowWindow(cl.hwnd,9)
@@ -542,7 +553,7 @@ async def career_ui(exe):
             assert first.caption(43)=="To workshop"
             user.PostMessageW(first.hwnd,0x100,13,0)
             await until(lambda:user.IsWindowVisible(first.control(70)),"workshop after race")
-            assert user.IsWindowVisible(first.control(75))
+            assert user.IsWindowVisible(first.control(94))
             first.click(66)
             await until(lambda:user.IsWindowVisible(first.control(81)),"newspaper")
             await asyncio.sleep(.2)

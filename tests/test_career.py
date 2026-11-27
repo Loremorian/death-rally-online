@@ -45,6 +45,27 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*(writer.wait_closed() for writer in writers),return_exceptions=True)
             await hub.close()
 
+    async def test_market_uses_active_car_prices_and_persistent_wallet(self):
+        db=Accounts(":memory:")
+        self.addCleanup(db.db.close)
+        await db.login("DRIVER","password123")
+        with db.db:
+            db.db.execute("UPDATE wallets SET money=10000 WHERE name='DRIVER'")
+        def buy(item,car=0):
+            with db.db:
+                db.career.purchase("DRIVER",dict(item=item,car=car,revision=db.career.view("DRIVER")["revision"]))
+        buy("mines")
+        self.assertEqual(db.career.view("DRIVER")["money"],9850)
+        with self.assertRaises(ValueError): buy("mines")
+        buy("buy",1)
+        buy("drive",1)
+        self.assertEqual(db.career.view("DRIVER")["supplies"],[])
+        with self.assertRaises(ValueError): buy("rocket",0)
+        buy("rocket",1)
+        self.assertEqual(db.career.view("DRIVER")["money"],7000)
+        buy("drive",0)
+        self.assertEqual(db.career.view("DRIVER")["supplies"],["mines"])
+
     async def test_fourth_place_forfeits_collected_cash(self):
         db=Accounts(":memory:")
         self.addCleanup(db.db.close)
@@ -143,6 +164,9 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             hub.action(first,dict(type="clear_bots",tier=0))
             self.assertEqual(list(lane.players),[first.id])
             self.assertTrue(meet.packet()["heats"][0]["open"])
+            with self.assertRaises(ValueError): hub.action(friend,dict(type="start_round",tier=0))
+            self.assertIsNone(lane.race)
+            hub.action(first,dict(type="start_round"))
             async with asyncio.timeout(4):
                 while not lane.race: await asyncio.sleep(.02)
             self.assertEqual(sum(s["kind"]=="bot" for s in lane.race.match["slots"]),3)
@@ -151,7 +175,7 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             hub.action(first,dict(type="reset"))
             hub.action(first,dict(type="board"))
             hub.action(friend,dict(type="leave"))
-            hub.action(first,dict(type="heat",tier=1))
+            hub.action(first,dict(type="start_round",tier=1))
             async with asyncio.timeout(.7):
                 while not meet.heats[1].race: await asyncio.sleep(.01)
             self.assertEqual(meet.heats[1].race.match["settings"]["laps"],5)
@@ -212,6 +236,7 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
                 act(p,"heat",tier=t,track=a.heats[t].settings["track"])
             for command in ("settings","ready","start"):
                 with self.assertRaises(ValueError): act(peers[0],command)
+            act(peers[0],"start_round")
             await asyncio.sleep(.05)
             self.assertEqual(hub.presence(),dict(online=5,racing=4,registered=5))
             for tier,h in enumerate(a.heats):

@@ -17,6 +17,7 @@ from lobby_art import write_menu_art
 
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 PREFIX = f"Death-Rally-Online-{VERSION}"
+SERVER_PREFIX = "Death-Rally-Online-" + (ROOT/"SERVER_VERSION").read_text(encoding="ascii").strip()
 REPO = "https://github.com/Loremorian/death-rally-online/blob/main/"
 
 
@@ -119,14 +120,14 @@ def main():
             shutil.copy2(portable/"Server"/name,server/name)
         shutil.copytree(portable/"Server/_internal",server/"_internal")
         guides(server)
-        archive(stage/f"{PREFIX}-Windows-Server.zip",server)
-        linux = stage/f"{PREFIX}-Linux-Server.zip"
+        archive(stage/f"{SERVER_PREFIX}-Windows-Server.zip",server)
+        linux = stage/f"{SERVER_PREFIX}-Linux-Server.zip"
         shutil.copyfile(portable/"Dree-Server-Linux.zip",linux)
         with ZipFile(linux,"a",ZIP_DEFLATED) as out:
             for name in ("QUICKSTART.md","CREDITS.md","LICENSE"):
                 out.write(server/name,name)
         sums = []
-        for path in sorted(stage.glob(PREFIX+"-*")):
+        for path in sorted(stage.glob("Death-Rally-Online-*")):
             if path.suffix == ".zip":
                 with ZipFile(path) as out:
                     assert out.testzip() is None

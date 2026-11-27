@@ -136,6 +136,13 @@ inline wstring engine_args(const J &cfg, const Arr &slots) {
     for (auto &s : slots)
         args += num(s["kind"].string_value() == "bot" ? index_of(s["rival"], 0, 19) : 0);
     for (int i=0;i<4;++i) {
+        int equipment=0;
+        for(const auto &item:slots[i]["supplies"].array_items()) {
+            if(item.string_value()=="mines") equipment|=1;
+            if(item.string_value()=="spikes") equipment|=2;
+            if(item.string_value()=="rocket") equipment|=4;
+        }
+        args+=L" --equipment"+num(i)+num(equipment)+num(slots[i]["sabotage_damage"].is_null()?0:index_of(slots[i]["sabotage_damage"],0,49));
         const auto &d=slots[i]["loadout"];
         if (!d.is_object()) continue;
         int car=index_of(d["car"],0,5);

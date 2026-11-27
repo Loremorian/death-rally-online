@@ -50,7 +50,7 @@ enum Id {
     ChoosePortrait, AvatarFirst,
     GarageTab=65, PaperTab, ServerStats, RoomType, BuyCar, DriveCar, RepairCar, PartFirst,
     ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, Fun, InfiniteMines, InfiniteTurbo,
-    ClearBotsFirst=90, RegisteredCount=93,
+    ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99,
     TrackFirst = 100,
     CarFirst = 120,
     PaintFirst = 140
@@ -100,7 +100,7 @@ static wstring lower(wstring s) {
     return s;
 }
 class Client {
-    enum class Page { Race, Scores, Profile, Results, Portraits, Garage, Newspaper, Stats, Fun };
+    enum class Page { Race, Scores, Profile, Results, Portraits, Garage, Market, Newspaper, Stats, Fun };
     Page page = Page::Race;
     J profile, grid, rankings;
     string profileQuery;
@@ -153,7 +153,7 @@ class Client {
     bool connecting = false, ready = false, savePass = false, loginFailed = false,
          musicAttempted = false, customPreset = false;
     int color = 0;
-    int paletteIndex=0, garageCar=0, newsPage=0;
+    int paletteIndex=0, garageCar=0, newsPage=0, selectedHeat=0;
     bool garageSelectActive=false, paintChosen=false, boardRequested=false;
     string copper;
     Picture tinted[6];
@@ -499,7 +499,8 @@ class Client {
         }
         label(h(Login), language.tr(online() ? L"Отключиться" : connecting ? L"Подключение…" : L"Войти на сервер"));
         enable(Login, !connecting);
-        if (page == Page::Garage) layoutGarage();
+        if (page == Page::Market) layoutMarket();
+        else if (page == Page::Garage) layoutGarage();
         else if(page==Page::Fun) {
             panels.push_back({276,72,736,557});
             text(303,96,652,42,L"Fun",2);
@@ -1168,7 +1169,7 @@ class Client {
         if (internal == "closed") {
             boardRequested=false;
             meet=garage=paper=serverStats=receipt=J{};
-            if (page==Page::Garage || page==Page::Newspaper || page==Page::Stats) page=Page::Race;
+            if (page==Page::Market || page==Page::Garage || page==Page::Newspaper || page==Page::Stats) page=Page::Race;
             latency = -1;
             showPing();
             showPresence(J{});
@@ -1217,6 +1218,7 @@ class Client {
             const auto &item=m["purchased"].string_value();
             if(item=="buy") music.menuEffect('C');
             else if(item=="repair") music.menuEffect('R');
+            else if(!item.empty() && page==Page::Market) music.menuEffect('U');
             else if(item=="engine" || item=="tire" || item=="armour") music.menuEffect('U');
             if(garageSelectActive) { garageCar=index_of(m["active"],0,5); garageSelectActive=false; }
         } else if(kind=="news") { paper=m; }
@@ -1288,7 +1290,7 @@ class Client {
             }
             if (entering && careerRoom()) {
                 page=Page::Race;
-                notice=L"Загрузка трассы…";
+                notice=m["state"].string_value()=="boarding"?L"Ожидаем старта админа.":L"Загрузка трассы…";
             } else if (entering)
                 notice = L"Вы в комнате «" + wide(m["title"].string_value()) +
                          L"». Когда будете готовы, нажмите «Готов».";
@@ -1616,6 +1618,13 @@ public:
             if (msg.message == WM_KEYDOWN && GetAncestor(msg.hwnd,GA_ROOT)==main) {
                 int id = GetDlgCtrlID(msg.hwnd);
                 if (msg.wParam == VK_RETURN && !(msg.lParam & (1u<<30))) {
+                    if(page==Page::Garage && IsWindowVisible(h(MarketButton))) { action(MarketButton,BN_CLICKED); continue; }
+                    if(page==Page::Market) { action(ReturnBoard,BN_CLICKED); continue; }
+                    if(page==Page::Race && atBoard()) {
+                        int choice=id>=HeatFirst && id<HeatFirst+3?id-HeatFirst:selectedHeat;
+                        if(IsWindowEnabled(h(HeatFirst+choice))) action(HeatFirst+choice,BN_CLICKED);
+                        continue;
+                    }
                     if (page==Page::Results && id!=Rematch) {
                         action(Continue,BN_CLICKED);
                         continue;
@@ -1636,6 +1645,14 @@ public:
                     }
                 }
                 if (msg.wParam>=VK_LEFT && msg.wParam<=VK_DOWN) {
+                    if(page==Page::Race && atBoard()) {
+                        int step=msg.wParam==VK_LEFT || msg.wParam==VK_UP?-1:1;
+                        for(int n=0;n<3;++n) {
+                            selectedHeat=(selectedHeat+step+3)%3;
+                            if(IsWindowEnabled(h(HeatFirst+selectedHeat))) break;
+                        }
+                        SetFocus(h(HeatFirst+selectedHeat)); layout(); continue;
+                    }
                     int first=-1, count=0, columns=1;
                     if (id>=TrackFirst && id<TrackFirst+9) {first=TrackFirst;count=9;columns=3;}
                     else if (id>=CarFirst && id<CarFirst+6) {first=CarFirst;count=6;columns=page==Page::Garage?6:3;}
