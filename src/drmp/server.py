@@ -1,7 +1,7 @@
 """TLS account service, room directory and independent four-car races."""
 import argparse
 import asyncio
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import time
 
 from .accounts import Accounts
@@ -37,12 +38,15 @@ class Limits:
 
 
 class Server:
-    def __init__(self, db, tls, *, assets=None, countdown=0, **defaults):
+    def __init__(self, db, tls, *, assets=None, countdown=0, client_version=None, **defaults):
         self.db, self.tls, self.assets = db, tls, assets
+        self.client_version = client_version
         self.defaults = dict(defaults, countdown=countdown, assets=assets)
         self.rooms, self.members, self.online = {}, {}, {}
         self.meets, self.visitors = {}, {}
         self.tasks, self.connections = set(), set()
+        self.connection_counts = Counter()
+        self.connection_limits = Limits()
         self.auth_limits, self.reg_limits = Limits(), Limits()
         self.update_pending = False
         self.last_directory = None
@@ -72,7 +76,8 @@ class Server:
 
     def presence(self):
         racing = sum(room.state=="racing" for room in self.members.values())
-        return {"online": len(self.online), "racing": racing}
+        registered = self.db.db.execute("SELECT count(*) FROM players").fetchone()[0]
+        return {"online": len(self.online), "racing": racing, "registered": registered}
 
     def publish_presence(self):
         counts = self.presence()
@@ -265,12 +270,28 @@ class Server:
         player = None
         self.tasks.add(task)
         self.connections.add(writer)
+        self.connection_counts[ip] += 1
         try:
             if len(self.connections)>256:
                 raise ValueError("Сервер заполнен.")
-            hello = await self.read(reader,60)
+            if self.connection_counts[ip] > 32:
+                raise ValueError("Слишком много соединений с одного адреса.")
+            self.connection_limits.take(ip, 120, 60)
+            hello = await self.read(reader,20)
             if hello.get("type")!="hello" or hello.get("version")!=PROTOCOL:
                 raise ValueError("Обновите клиент игры.")
+            try:
+                required = self.client_version.read_text(encoding="ascii").strip() if isinstance(self.client_version,Path) else self.client_version
+            except (OSError, UnicodeError):
+                raise ValueError("На сервере не настроена версия клиента.")
+            if not isinstance(required,str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:[0-9]|1[0-7])\.(?:[0-9]|1[0-7])-r(?:[1-9]|1[0-7])",required):
+                raise ValueError("На сервере неверно настроена версия клиента.")
+            if hello.get("client_version") != required:
+                url = "https://github.com/Loremorian/death-rally-online/releases/latest"
+                log.info("client_version_rejected ip=%s required=%s", ip, required)
+                Room.send(writer, dict(type="error", code="client_version", required_version=required,
+                    update_url=url, message=f"Обновите клиент игры до {required}: {url}"))
+                return
             assets=hello.get("assets")
             if not isinstance(assets,str) or not re.fullmatch("[0-9a-f]{64}",assets) or self.assets and assets!=self.assets:
                 raise ValueError("Версия игровых файлов не совпадает.")
@@ -324,6 +345,9 @@ class Server:
             writer.close()
             self.connections.discard(writer)
             self.tasks.discard(task)
+            self.connection_counts[ip] -= 1
+            if not self.connection_counts[ip]:
+                del self.connection_counts[ip]
 
 
 async def run(args):
@@ -339,13 +363,18 @@ async def run(args):
     manifest = next((path for path in (ROOT/"assets.json", ROOT/"Client/assets.json", ROOT/"runtime-dree/assets.json")
                      if path.is_file()), ROOT/"assets.json")
     assets=json.loads(manifest.read_text())["sha256"] if manifest.exists() else None
-    hub=Server(Accounts(directory/"players.sqlite3"),tls,assets=assets,track=args.track,laps=args.laps,
+    hub=Server(Accounts(directory/"players.sqlite3"),tls,assets=assets,client_version=args.client_version,track=args.track,laps=args.laps,
                car=args.car,bot_mode=args.bot_mode)
     port=await hub.listen(args.bind,args.port)
     print(f"DRMP TLS: {args.bind}:{port}",flush=True)
     for ip in lan_addresses() if args.bind=="0.0.0.0" else [args.bind]:
         print(f"Адрес для подключения: {ip}:{port}",flush=True)
     print(f"SHA-256: {fingerprint}\nДанные и журнал: {directory}",flush=True)
+    server_version = ROOT/"server-version.txt"
+    if not server_version.exists() and not getattr(sys, "frozen", False):
+        server_version = ROOT/"SERVER_VERSION"
+    if server_version.is_file():
+        print(f"Сервер: {server_version.read_text(encoding='ascii').strip()}",flush=True)
     log.info("startup bind=%s port=%d protocol=%d assets=%s",args.bind,port,PROTOCOL,assets)
     try:
         await hub.server.serve_forever()
@@ -367,6 +396,10 @@ def main():
     parser.add_argument("--cert",type=Path)
     parser.add_argument("--key",type=Path)
     parser.add_argument("--debug",action="store_true")
+    default_version = ROOT/"client-version.txt"
+    if not getattr(sys, "frozen", False) and not default_version.exists():
+        default_version = ROOT/"VERSION"
+    parser.add_argument("--client-version",type=Path,default=default_version)
     try:
         asyncio.run(run(parser.parse_args()))
     except KeyboardInterrupt:

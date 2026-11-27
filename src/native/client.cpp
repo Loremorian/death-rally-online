@@ -2,6 +2,7 @@
 #include "window.hpp"
 #include "menu_art.hpp"
 #include "locale.hpp"
+#include "client_version.h"
 #include <shellapi.h>
 #include <commdlg.h>
 #include <uxtheme.h>
@@ -49,7 +50,7 @@ enum Id {
     ChoosePortrait, AvatarFirst,
     GarageTab=65, PaperTab, ServerStats, RoomType, BuyCar, DriveCar, RepairCar, PartFirst,
     ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, Fun, InfiniteMines, InfiniteTurbo,
-    ClearBotsFirst=90,
+    ClearBotsFirst=90, RegisteredCount=93,
     TrackFirst = 100,
     CarFirst = 120,
     PaintFirst = 140
@@ -199,7 +200,7 @@ class Client {
     void check(int id, bool v) { SendMessageW(h(id), BM_SETCHECK, v ? BST_CHECKED : BST_UNCHECKED, 0); }
     void enable(int id, bool yes) { EnableWindow(h(id), yes); }
     void add(int id, const wchar_t *cls, const wchar_t *title, DWORD style, DWORD ex = 0) {
-        HWND child = CreateWindowExW(ex, cls, title, WS_CHILD | (id == Presence || id == Ping || id == Account ? 0 : WS_TABSTOP) | style, 0, 0, 1, 1, main,
+        HWND child = CreateWindowExW(ex, cls, title, WS_CHILD | (id == Presence || id == Ping || id == Account || id == RegisteredCount ? 0 : WS_TABSTOP) | style, 0, 0, 1, 1, main,
                                      (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
         require(child, "Не удалось создать элемент лобби.");
         ui.emplace(id, Node{child});
@@ -248,6 +249,7 @@ class Client {
         std::iota(rivalOrder.begin(), rivalOrder.end(), 0);
         art.load(runtime);
         add(Presence, L"STATIC", L"Онлайн —     ·     Гоняет —", SS_CENTERIMAGE | SS_NOPREFIX);
+        add(RegisteredCount, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
         add(Ping, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
         add(Account, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
         for (int i = 0; i < 9; ++i)
@@ -329,7 +331,7 @@ class Client {
         for (int i = 0; i < 8; ++i)
             button(PaintFirst + i, paints[i]);
         auto address = pref(L"address"), nick = pref(L"nickname");
-        label(h(Address), address.empty() ? L"127.0.0.1:27960" : address);
+        label(h(Address), address.empty() ? L"109.69.17.59:27960" : address);
         label(h(Nick), nick.empty() ? L"PLAYER" : nick);
         captions[Remember] = L"Запомнить пароль";
         applyLanguage();
@@ -349,7 +351,7 @@ class Client {
         SetTimer(main, 1, 10, nullptr);
     }
     void applyLanguage() {
-        label(main,language.tr(L"Death Rally — лобби"));
+        label(main,language.tr(L"Death Rally — лобби") + L"  ·  " + wide(DRMP_CLIENT_VERSION));
         for (auto &[id,key] : captions) label(h(id),language.tr(key));
         for (auto &[id,key] : hints) SendMessageW(h(id),EM_SETCUEBANNER,TRUE,(LPARAM)language.tr(key).c_str());
         for (int id : {int(Mode),int(BotCar),int(BotFirst),int(BotFirst)+1,int(BotFirst)+2}) {
@@ -449,6 +451,7 @@ class Client {
         place(Language, 377, 20, 110, 180);
         place(Licenses, 875, 644, 137, 32);
         place(Presence, 211, 19, 165, 32);
+        place(RegisteredCount, 211, 46, 240, 20);
         place(RaceTab, 614, 19, 80, 32);
         place(ScoresTab, 699, 19, 102, 32);
         place(GarageTab,806,19,101,32); place(PaperTab,912,19,100,32);
@@ -923,7 +926,7 @@ class Client {
         layout();
         net.start(
             ep,
-            Obj{{"type", "hello"}, {"version", 8}, {"name", name}, {"password", loginPass}, {"color", color},
+            Obj{{"type", "hello"}, {"version", 8}, {"client_version", DRMP_CLIENT_VERSION}, {"name", name}, {"password", loginPass}, {"color", color},
                 {"presence", true}, {"compact_ticks", true}},
             runtime);
     }
@@ -1151,6 +1154,9 @@ class Client {
             racingCount=std::to_wstring(index_of(counts["racing"],0,n));
         }
         label(h(Presence),language.tr(L"Онлайн")+L" "+onlineCount+L"   ·   "+language.tr(L"Гоняет")+L" "+racingCount);
+        wstring registered = counts["registered"].is_number()
+            ? std::to_wstring(index_of(counts["registered"],0,INT_MAX)) : L"—";
+        label(h(RegisteredCount),language.tr(L"Всего игроков")+L" "+registered);
     }
     void event(const J &m) {
         string internal = m["_event"].string_value(), kind = m["type"].string_value();
@@ -1379,6 +1385,13 @@ class Client {
             }
         } else if (kind == "race_error" || kind == "error") {
             creating.reset();
+            if (kind == "error" && m["code"].string_value() == "client_version") {
+                auto message = language.tr(L"Версия клиента устарела. Нужная версия:") + L" " +
+                    wide(m["required_version"].string_value()) + L"\n\n" +
+                    language.tr(L"Открыть страницу загрузки последнего выпуска?");
+                if (MessageBoxW(main,message.c_str(),L"Death Rally Online",MB_YESNO|MB_ICONINFORMATION) == IDYES)
+                    ShellExecuteW(main,L"open",L"https://github.com/Loremorian/death-rally-online/releases/latest",nullptr,nullptr,SW_SHOWNORMAL);
+            }
             if (pendingSettings && room["settings"].is_object()) {
                 pendingSettings = 0;
                 cfg = room["settings"].object_items();
@@ -1446,7 +1459,7 @@ class Client {
         case WM_CTLCOLORLISTBOX:
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
-            if (GetDlgCtrlID((HWND)l) == Presence || GetDlgCtrlID((HWND)l) == Ping || GetDlgCtrlID((HWND)l) == Account) {
+            if (GetDlgCtrlID((HWND)l) == Presence || GetDlgCtrlID((HWND)l) == Ping || GetDlgCtrlID((HWND)l) == Account || GetDlgCtrlID((HWND)l) == RegisteredCount) {
                 SetTextColor((HDC)w, muted);
                 SetBkColor((HDC)w, canvas);
                 SetDCBrushColor((HDC)w, canvas);
@@ -1600,6 +1613,43 @@ public:
                 }
                 if(msg.message==WM_QUIT) break;
             } else if(GetMessageW(&msg,nullptr,0,0)<=0) break;
+            if (msg.message == WM_KEYDOWN && GetAncestor(msg.hwnd,GA_ROOT)==main) {
+                int id = GetDlgCtrlID(msg.hwnd);
+                if (msg.wParam == VK_RETURN && !(msg.lParam & (1u<<30))) {
+                    if (page==Page::Results && id!=Rematch) {
+                        action(Continue,BN_CLICKED);
+                        continue;
+                    }
+                    if ((id==Address || id==Nick || id==Password) && !online()) {
+                        action(Login,BN_CLICKED);
+                        continue;
+                    }
+                    if (id==Rooms && canJoin()) {
+                        action(Join,BN_CLICKED);
+                        continue;
+                    }
+                    wchar_t cls[32]{};
+                    GetClassNameW(msg.hwnd,cls,32);
+                    if (wcscmp(cls,L"Button")==0 && IsWindowEnabled(msg.hwnd)) {
+                        SendMessageW(msg.hwnd,BM_CLICK,0,0);
+                        continue;
+                    }
+                }
+                if (msg.wParam>=VK_LEFT && msg.wParam<=VK_DOWN) {
+                    int first=-1, count=0, columns=1;
+                    if (id>=TrackFirst && id<TrackFirst+9) {first=TrackFirst;count=9;columns=3;}
+                    else if (id>=CarFirst && id<CarFirst+6) {first=CarFirst;count=6;columns=page==Page::Garage?6:3;}
+                    else if (id>=AvatarFirst && id<AvatarFirst+7) {first=AvatarFirst;count=7;columns=4;}
+                    else if (id>=PaintFirst && id<PaintFirst+8) {first=PaintFirst;count=8;columns=8;}
+                    if (first>=0) {
+                        int offset=msg.wParam==VK_LEFT?-1:msg.wParam==VK_RIGHT?1:msg.wParam==VK_UP?-columns:columns;
+                        int next=id+offset;
+                        if (next>=first && next<first+count && IsWindowVisible(h(next)) && IsWindowEnabled(h(next)))
+                            SetFocus(h(next));
+                        continue;
+                    }
+                }
+            }
             if (!IsDialogMessageW(main, &msg)) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);

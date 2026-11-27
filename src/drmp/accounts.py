@@ -43,6 +43,24 @@ class Accounts:
                     number += 1
                 for table in ("players","driver_stats","records","portraits"):
                     self.db.execute(f"UPDATE {table} SET name=? WHERE name=?", (alias,name))
+                existing = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                for table in ("wallets","garage","career_history","lap_news"):
+                    if table in existing:
+                        self.db.execute(f"UPDATE {table} SET name=? WHERE name=?", (alias,name))
+                if "editions" in existing:
+                    for column in ("winner","runner"):
+                        self.db.execute(f"UPDATE editions SET {column}=? WHERE {column}=?", (alias,name))
+                if "duels" in existing:
+                    rows = self.db.execute("SELECT a,b,ahead,behind FROM duels WHERE a=? OR b=?", (name,name)).fetchall()
+                    self.db.execute("DELETE FROM duels WHERE a=? OR b=?", (name,name))
+                    for a,b,ahead,behind in rows:
+                        a = alias if a == name else a
+                        b = alias if b == name else b
+                        if a > b:
+                            a,b,ahead,behind = b,a,behind,ahead
+                        self.db.execute("""INSERT INTO duels VALUES(?,?,?,?) ON CONFLICT(a,b)
+                            DO UPDATE SET ahead=ahead+excluded.ahead,behind=behind+excluded.behind""",
+                            (a,b,ahead,behind))
                 self.db.execute("UPDATE classic_rivals SET former_player_alias=? WHERE name=?", (alias,name))
         self.busy = 0
         self.career = Career(self.db)

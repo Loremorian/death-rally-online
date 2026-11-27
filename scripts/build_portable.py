@@ -29,6 +29,8 @@ def main():
     server = release / "Server"
     (staging / "dist/Dree-Server").rename(server)
     shutil.copy2(ROOT / "Client/assets.json", server / "assets.json")
+    shutil.copy2(ROOT / "VERSION", server / "client-version.txt")
+    shutil.copy2(ROOT / "SERVER_VERSION", server / "server-version.txt")
     shutil.copytree(server, ROOT / "Server", dirs_exist_ok=True)
     shutil.copy2(ROOT / "docs/Как играть.txt", release / "Как играть.txt")
     design_docs = ("network-protocol.md", "gameplay.md", "server.md", "Как играть.txt")
@@ -40,6 +42,8 @@ def main():
             name=f"src/drmp/{module}.py"
             archive.write(ROOT/name,name)
         archive.write(ROOT/"Client/assets.json","assets.json")
+        archive.write(ROOT/"VERSION","client-version.txt")
+        archive.write(ROOT/"SERVER_VERSION","server-version.txt")
         archive.write(ROOT/"docs/server.md","README.md")
     print(release, flush=True)
     return release

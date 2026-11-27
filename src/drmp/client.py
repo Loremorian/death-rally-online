@@ -80,7 +80,7 @@ class Client:
         ttk.Label(frame, text="Подключитесь к серверу, чтобы проехать заезд вместе.").pack(anchor="w", pady=(4, 18))
         row = ttk.Frame(frame)
         row.pack(fill="x")
-        self.address = tk.StringVar(value=preferences.read("address") or "127.0.0.1:27960")
+        self.address = tk.StringVar(value=preferences.read("address") or "109.69.17.59:27960")
         self.saved_name = preferences.read("nickname") or "Player"
         self.name = tk.StringVar(value=self.saved_name)
         ttk.Entry(row, textvariable=self.address, width=28).pack(side="left")
@@ -288,7 +288,7 @@ class Client:
         self.connect_button.configure(state="disabled")
         self.status.set("Подключение…")
         self.pending_login = (client_auth.pref_key(host,port,name), password, self.remember.get(), self.address.get())
-        hello = dict(type="hello",version=PROTOCOL,name=name,password=password,assets=assets,color=self.color.get())
+        hello = dict(type="hello",version=PROTOCOL,client_version=(ROOT/"VERSION").read_text().strip(),name=name,password=password,assets=assets,color=self.color.get())
         threading.Thread(target=asyncio.run,args=(client_auth.connect(self.events,host,port,hello),),daemon=True).start()
 
     def password_key(self):

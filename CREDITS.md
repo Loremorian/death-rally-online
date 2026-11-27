@@ -22,3 +22,5 @@ The original lobby and server code written for Death Rally Online is available u
 [Engineering notes with individual comparisons and other community ports](docs/Обзор%20форков%20Dree.md) · [Проверки и ссылки на конкретные участки кода](docs/Обзор%20форков%20Dree.md)
 
 Screenshots show the fan client running Death Rally content. Original game materials remain subject to the terms supplied with Death Rally. На снимках показана работа клиента с ресурсами Death Rally. Условия использования оригинальных материалов приведены в лицензии игры.
+
+The Susie Stock and Nasty Nick poster is AI-generated fan art, created with OpenAI ImageGen using the original in-game portraits and car images as visual references. Постер со Сьюзи Сток и Nasty Nick создан с помощью OpenAI ImageGen по оригинальным игровым портретам и изображениям машин.

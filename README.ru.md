@@ -1,10 +1,16 @@
 # Death Rally Online
 
-[English](README.md) · [Скачать v0.0.1](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1) · [Первый запуск](docs/QUICKSTART.md) · [Авторы и источники](CREDITS.md)
+[English](README.md) · [Скачать v0.0.1-r1](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1-r1) · [Первый запуск](docs/QUICKSTART.md) · [Авторы и источники](CREDITS.md)
+
+**C++ · лобби Windows** &nbsp; | &nbsp; **C · гоночный движок** &nbsp; | &nbsp; **Python · отдельный сервер**
+
+![Фан-арт со Сьюзи Сток и Nasty Nick после гонки](docs/images/susie-nick-poster-final.png)
 
 Сетевая Death Rally для Windows на девяти классических трассах. Пришли вдвоём — на старт с вами выйдут два бота. Собрались вчетвером — вся решётка ваша. А пока ждёшь друзей, можно погонять против троих знакомых соперников.
 
 ![Машины на старте в Death Rally Online](docs/images/race.png)
+
+## Выбирайте свой заезд
 
 | Мастерская | Запись на карьерные заезды |
 | --- | --- |
@@ -16,9 +22,21 @@
 
 **После финиша.** Люди и классические соперники попадают в общую таблицу побед и рекордов круга для каждой машины и трассы. В лобби есть итоги гонки, профили с портретами и своя газета.
 
+### Соперники из детства снова на трассе
+
+Помните Sam Speed, Jane Honda и остальных соперников из детства? Они снова здесь. Классические гонщики постепенно записываются на карьерные заезды, а после каждой зачётной серверной гонки получают свою статистику. Они попадают в общую таблицу побед и борются за рекорды круга наравне с людьми. Можно позвать друзей, можно устроить заезд одному с тремя старыми знакомыми. Всё ради удовольствия от гонок.
+
+**Публичный сервер работает** по адресу `109.69.17.59:27960`. В новом клиенте этот адрес указан по умолчанию. Можно запустить и собственный сервер.
+
+[Что сделано и что ещё проверить](docs/PROJECT-REPORT.ru.md)
+
+Есть идея или нашлась ошибка? [Напишите в Issues](https://github.com/Loremorian/death-rally-online/issues/new/choose). Можно по-русски или по-английски.
+
+Для разговоров об игре открыт раздел [Discussions](https://github.com/Loremorian/death-rally-online/discussions). Об уязвимостях можно [сообщить автору приватно](https://github.com/Loremorian/death-rally-online/security/advisories/new).
+
 ## Как играть
 
-Распакуйте клиент для Windows, запустите `DreeClient.exe` и при первом входе выберите файл `MENU.BPA` из установленной Death Rally (Classic) для Windows. Один из участников поднимает сервер на Windows или Linux и передаёт друзьям адрес. [Скачать](https://github.com/Loremorian/death-rally-online/releases) · [Установка и управление](docs/QUICKSTART.md) · [Оригинальная игра](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
+Установите клиент для Windows или распакуйте переносную версию. Запустите `DreeClient.exe` и при первом входе выберите файл `MENU.BPA` из установленной Death Rally (Classic) для Windows. Войдите на публичный сервер или укажите адрес своего сервера. [Скачать](https://github.com/Loremorian/death-rally-online/releases) · [Установка и управление](docs/QUICKSTART.md) · [Оригинальная игра](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
 
 ## Сборка и разработка
 
@@ -26,4 +44,11 @@
 
 Сервер на Python отвечает за комнаты, регистрацию, гаражи и результаты. Каждый клиент считает гонку с частотой 70 тактов в секунду и рисует свою камеру. [Протокол](docs/network-protocol.md) · [Игровой процесс](docs/gameplay.md) · [Сервер](docs/server.md)
 
-Спасибо Remedy Entertainment и 3D Realms за Death Rally, Яри Компе за Windows-порт, Энрике Сомолиносу и участникам DreeRally за движок, victortrnka за сверку с оригиналом, urxp и участникам dRally за реконструкцию DOS-версии. [Источники, лицензии и заимствованные исправления](CREDITS.md)
+## Авторы и проекты
+
+- **Remedy Entertainment и 3D Realms** создали и выпустили [Death Rally (Classic)](https://store.steampowered.com/app/358270/Death_Rally_Classic/). Яри Компа перенёс игру на Windows.
+- **Энрике Сомолинос и участники проекта** создали [DreeRally](https://github.com/enriquesomolinos/DreeRally), который стал основой нашего гоночного движка.
+- **victortrnka** исследовал поведение оригинала в [DreeRally 0.4.x](https://github.com/victortrnka/DreeRally/tree/0.4.x), в том числе покрытие трасс и эффекты мин.
+- **urxp и участники проекта** восстановили DOS-игру в [dRally](https://github.com/urxp/dRally). Мы сверялись с ней при работе над камерой, столкновениями, фарами и бонусами.
+
+Спасибо всем, кто сохраняет эту игру живой. [Полный список авторов, лицензий и изменений](CREDITS.md)

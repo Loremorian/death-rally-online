@@ -18,6 +18,11 @@ def rival_include():
     from drmp.settings import RIVALS, RIVAL_MODELS
     directory = ROOT / "build" / "include"
     directory.mkdir(parents=True, exist_ok=True)
+    version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+    import re
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:[0-9]|1[0-7])\.(?:[0-9]|1[0-7])-r(?:[1-9]|1[0-7])", version):
+        raise ValueError("Invalid VERSION")
+    (directory / "client_version.h").write_text(f'#define DRMP_CLIENT_VERSION "{version}"\n', encoding="ascii")
     (directory / "classic_grid.h").write_text(
         "#pragma once\nstatic const char *const rivals[] = {" +
         ", ".join(map(json.dumps, RIVALS)) + "};\nstatic const int rival_models[] = {" +

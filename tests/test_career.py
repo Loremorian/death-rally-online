@@ -157,7 +157,7 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             for command in ("settings","ready","start"):
                 with self.assertRaises(ValueError): act(peers[0],command)
             await asyncio.sleep(.05)
-            self.assertEqual(hub.presence(),dict(online=5,racing=4))
+            self.assertEqual(hub.presence(),dict(online=5,racing=4,registered=5))
             for tier,h in enumerate(a.heats):
                 match=h.race.match
                 humans=2 if tier==0 else 1

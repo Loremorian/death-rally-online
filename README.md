@@ -1,10 +1,16 @@
 # Death Rally Online
 
-[Русский](README.ru.md) · [Download v0.0.1](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
+[Русский](README.ru.md) · [Download v0.0.1-r1](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1-r1) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
+
+**C++ · Windows lobby** &nbsp; | &nbsp; **C · racing engine** &nbsp; | &nbsp; **Python · dedicated server**
+
+![Fan art of Susie Stock and Nasty Nick after a race](docs/images/susie-nick-poster-final.png)
 
 Race your friends and the original Death Rally drivers on nine classic tracks. Two friends can race two bots, four friends can fill the grid, and a lone driver can take on three familiar rivals.
 
 ![Four cars on the starting grid in Death Rally Online](docs/images/race.png)
+
+## Choose your race
 
 | The workshop | Career race board |
 | --- | --- |
@@ -16,9 +22,19 @@ Race your friends and the original Death Rally drivers on nine classic tracks. T
 
 **The paddock.** Human and classic drivers share the win leaderboard and track records by car. The lobby also has driver profiles, portraits, post-race results and a newspaper.
 
+### Your childhood rivals are back
+
+Remember Sam Speed, Jane Honda and the other rivals from your childhood? They are back on the grid. Classic drivers gradually sign up for career races and build their own records in every completed, ranked server race. They share the win leaderboard with human players and compete for the fastest lap for each car and track. Bring friends or race three familiar faces on your own. Just race and have fun.
+
+**The public server is online** at `109.69.17.59:27960`. New clients use this address by default. You can also host your own server.
+
+Have an idea or found a bug? [Open an issue](https://github.com/Loremorian/death-rally-online/issues/new/choose). English and Russian are welcome.
+
+Join the [community discussions](https://github.com/Loremorian/death-rally-online/discussions). To report a security issue privately, use [GitHub's private reporting](https://github.com/Loremorian/death-rally-online/security/advisories/new).
+
 ## Play
 
-Extract the Windows client, launch `DreeClient.exe` and select `MENU.BPA` from your installed Windows edition of Death Rally (Classic) on first launch. One player hosts the Windows or Linux server and shares its address. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
+Install the Windows client or extract the portable version. Launch `DreeClient.exe` and select `MENU.BPA` from your installed Windows edition of Death Rally (Classic) on first launch. Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
 
 ## Build and fork
 
@@ -26,4 +42,11 @@ On Windows, install Git and Python 3.11+, place the original Windows game files 
 
 The Python server owns rooms, registration, career balances and results. Each Windows client runs the same simulation at 70 ticks per second and draws its own camera. [Network protocol](docs/network-protocol.md) · [Gameplay rules](docs/gameplay.md) · [Server guide](docs/server.md)
 
-Thanks to Remedy Entertainment and 3D Realms for Death Rally, Jari Komppa for its Windows port, Enrique Somolinos and contributors for DreeRally, victortrnka for investigating the fork, and urxp and contributors for reconstructing the DOS game. [Sources, licences and individual changes](CREDITS.md)
+## Credits and projects
+
+- **Remedy Entertainment and 3D Realms** created and published [Death Rally (Classic)](https://store.steampowered.com/app/358270/Death_Rally_Classic/). Jari Komppa brought the game to Windows.
+- **Enrique Somolinos and contributors** created [DreeRally](https://github.com/enriquesomolinos/DreeRally), the basis of our racing engine.
+- **victortrnka** investigated original game behaviour in [DreeRally 0.4.x](https://github.com/victortrnka/DreeRally/tree/0.4.x), including road surface sampling and mine effects.
+- **urxp and contributors** reconstructed the DOS game in [dRally](https://github.com/urxp/dRally), a reference for camera behaviour, collisions, headlights and pickups.
+
+Thank you to everyone who has kept this game alive. [Full credits, licences and individual changes](CREDITS.md)

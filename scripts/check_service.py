@@ -20,9 +20,9 @@ class Service(Server):
         self.temp=tempfile.TemporaryDirectory(dir=ROOT/"build")
         path=Path(self.temp.name)
         tls,self.fingerprint=server_context(path)
-        super().__init__(Accounts(path/"test.sqlite3"),tls,**settings)
+        super().__init__(Accounts(path/"test.sqlite3"),tls,client_version=(ROOT/"VERSION").read_text().strip(),**settings)
 
-    async def client(self,port,name,assets,version=PROTOCOL,password="Test password",room=None,enter=True,presence=False):
+    async def client(self,port,name,assets,version=PROTOCOL,password="Test password",room=None,enter=True,presence=False,client_version=None):
         tls=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         tls.check_hostname=False
         tls.verify_mode=ssl.CERT_NONE
@@ -30,7 +30,7 @@ class Service(Server):
         assert hashlib.sha256(w.get_extra_info("ssl_object").getpeercert(True)).hexdigest()==self.fingerprint
         def send(packet):
             w.write(json.dumps(packet).encode()+b"\n")
-        send(dict(type="hello",version=version,name=name,password=password,assets=assets,
+        send(dict(type="hello",version=version,client_version=client_version or (ROOT/"VERSION").read_text().strip(),name=name,password=password,assets=assets,
                   **({"presence": True} if presence else {})))
         first=json.loads(await asyncio.wait_for(r.readline(),6))
         if first["type"]=="welcome" and enter:

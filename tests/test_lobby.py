@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import ssl
 import unittest
 
 from pathlib import Path
@@ -129,13 +130,15 @@ class LobbyTests(unittest.IsolatedAsyncioTestCase):
         async def login(name, counts):
             r, w, hello = await self.service.client(self.port, name, "a"*64, enter=False, presence=True)
             self.clients.append((r, w))
-            self.assertEqual(hello["presence"], dict(zip(("online", "racing"), counts)))
+            self.assertEqual((hello["presence"]["online"],hello["presence"]["racing"]), counts)
+            self.assertEqual(hello["presence"]["registered"], counts[0])
             rooms = await self.receive(r, "rooms")
             return r, w, [row["title"] for row in rooms["rooms"]]
 
         async def counts(r, online, racing):
-            self.assertEqual(await self.receive(r, "presence"),
-                             {"type":"presence", "online":online, "racing":racing})
+            update = await self.receive(r, "presence")
+            self.assertEqual((update["online"],update["racing"]),(online,racing))
+            self.assertEqual(update["registered"], max(online, self.service.db.db.execute("SELECT count(*) FROM players").fetchone()[0]))
 
         observer, _, _ = await login("Watcher", (1, 0))
         a, wa, _ = await login("A", (2, 0))
@@ -253,6 +256,50 @@ class LobbyTests(unittest.IsolatedAsyncioTestCase):
         error = await self.receive(r, "error")
         self.assertIn("boolean", error["message"])
 
+    async def test_client_version_and_live_update(self):
+        path = Path(self.service.temp.name) / "required-version.txt"
+        path.write_text("0.0.1-r2", encoding="ascii")
+        self.service.client_version = path
+        r, w, error = await self.service.client(self.port,"OLD","a"*64,enter=False,client_version="0.0.1-r1")
+        self.assertEqual(error["type"],"error")
+        self.assertIn("0.0.1-r2",error["message"])
+        self.assertEqual(error["code"],"client_version")
+        self.assertEqual(error["update_url"],"https://github.com/Loremorian/death-rally-online/releases/latest")
+        w.close()
+        await w.wait_closed()
+        path.write_text("0.0.1-r3",encoding="ascii")
+        r, w, accepted = await self.service.client(self.port,"NEW","a"*64,enter=False,client_version="0.0.1-r3")
+        self.assertEqual(accepted["type"],"welcome")
+        w.close()
+        await w.wait_closed()
+        path.unlink()
+        r, w, missing = await self.service.client(self.port,"MISSING","a"*64,enter=False,client_version="0.0.1-r3")
+        self.assertEqual(missing["type"],"error")
+        w.close()
+        await w.wait_closed()
+
+    async def test_connection_limit_recovers_after_close(self):
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        tls.check_hostname = False
+        tls.verify_mode = ssl.CERT_NONE
+        connections = []
+        try:
+            for _ in range(33):
+                connections.append(await asyncio.open_connection("127.0.0.1",self.port,ssl=tls))
+            message = json.loads(await asyncio.wait_for(connections[-1][0].readline(), 4))
+            self.assertEqual(message["type"], "error")
+            self.assertIn("соединений", message["message"])
+            connections[0][1].close()
+            await connections[0][1].wait_closed()
+            for _ in range(100):
+                if self.service.connection_counts.get("127.0.0.1",0) < 32:
+                    break
+                await asyncio.sleep(.01)
+            self.assertLess(self.service.connection_counts.get("127.0.0.1",0),32)
+        finally:
+            for _, writer in connections:
+                writer.close()
+            await asyncio.gather(*(writer.wait_closed() for _,writer in connections),return_exceptions=True)
     async def test_admin_configures_grid_with_model_limits(self):
         host, guest = await self.connect("admin"), await self.connect("guest")
         self.assertEqual(self.lobby.settings["bot_mode"], "original")

@@ -82,6 +82,8 @@ Death Rally — лобби|Death Rally — Lobby|Death Rally — Salas|Death Ral
 Сначала выберите комнату.|Choose a room first.|Primero elige una sala.|请先选择房间。
 Сервер заполнен.|Server full.|Servidor lleno.|服务器已满。
 Обновите клиент игры.|Update your game client.|Actualiza el cliente.|请更新客户端。
+Версия клиента устарела. Нужная версия:|Your client is out of date. Required version:|El cliente está desactualizado. Versión requerida:|客户端版本已过期，需要版本：
+Открыть страницу загрузки последнего выпуска?|Open the latest release download page?|¿Abrir la página de descarga de la última versión?|打开最新版本下载页面吗？
 Версия игровых файлов не совпадает.|Game file versions differ.|Las versiones de los archivos de juego difieren.|游戏文件版本不一致。
 Версия игровых файлов отличается от комнаты.|Your game files differ from this room’s.|Tus archivos difieren de los de la sala.|你的游戏文件与房间版本不同。
 Этот игрок уже в сети.|This player is already online.|Este jugador ya está conectado.|该玩家已在线。
@@ -154,6 +156,7 @@ Windows не удалось открыть TLS.|Windows could not initialize TLS
 Мой профиль|My profile|Mi perfil|我的档案
 Пинг|Ping|Ping|延迟
 Зарегистрирован|Registered|Registrado|已注册
+Всего игроков|Registered players|Jugadores registrados|注册玩家
 В сети|Online|En línea|在线
 {} мс|{} ms|{} ms|{} 毫秒
 Результаты заезда|Race results|Resultados de la carrera|比赛结果

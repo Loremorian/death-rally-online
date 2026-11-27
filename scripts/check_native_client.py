@@ -513,9 +513,11 @@ async def career_ui(exe):
             assert race.match["settings"]["laps"]==4
             assert not user.IsWindowVisible(first.control(22)) and not user.IsWindowVisible(first.control(23))
             await until(lambda:min(race.confirmed)>=350,"two different cars stay in sync",45)
-            assert [s["loadout"]["car"] for s in race.match["slots"][:2]]==[0,1]
-            assert race.match["slots"][1]["loadout"]["engine"]==1
-            assert race.match["slots"][0]["avatar"]==6
+            drivers = {s["name"]:s for s in race.match["slots"] if s["kind"]=="human"}
+            assert drivers[first.name]["loadout"]["car"]==0
+            assert drivers[friend.name]["loadout"]["car"]==1
+            assert drivers[friend.name]["loadout"]["engine"]==1
+            assert drivers[first.name]["avatar"]==6
             assert not race.error
             print("PASS two native career clients: purchased and upgraded Dervish vs stock Vagabond, matching checkpoints.",flush=True)
             hub.action(hub.online[first.name],{"type":"reset"})
@@ -538,7 +540,7 @@ async def career_ui(exe):
             await until(lambda:user.IsWindowVisible(first.control(43)),"finish receipt")
             capture(first.hwnd,ROOT/"build/native-results.png")
             assert first.caption(43)=="To workshop"
-            first.click(43)
+            user.PostMessageW(first.hwnd,0x100,13,0)
             await until(lambda:user.IsWindowVisible(first.control(70)),"workshop after race")
             assert user.IsWindowVisible(first.control(75))
             first.click(66)
@@ -573,6 +575,7 @@ async def directory(exe, screenshot=None):
             client.text(12, "Native password 8")
             client.click(14)
             await until(lambda: client.count(16)==22, "all rooms visible")
+            await until(lambda:client.caption(93)=="Registered players 23", "registered player count")
             table = client.control(16)
             def check_rows():
                 rect = w.RECT()

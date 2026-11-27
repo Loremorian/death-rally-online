@@ -110,6 +110,9 @@ class ResultTests(unittest.IsolatedAsyncioTestCase):
             await db.login("DUKE NUK-P1","already taken")
             with db.db:
                 db.db.execute("UPDATE players SET name='DUKE NUKEM',wins=9 WHERE name='PAST'")
+                db.db.execute("UPDATE wallets SET name='DUKE NUKEM',money=4321 WHERE name='PAST'")
+                db.db.execute("UPDATE garage SET name='DUKE NUKEM',engine=1 WHERE name='PAST'")
+                db.db.execute("INSERT INTO duels VALUES('DUKE NUKEM','PAST',3,2)")
                 db.db.execute("INSERT INTO records VALUES(1,5,'DUKE NUKEM',1400)")
                 db.db.execute("INSERT INTO driver_stats VALUES('DUKE NUKEM',10,10,10,10,10)")
             db.db.close()
@@ -118,6 +121,9 @@ class ResultTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError,"DUKE NUK-P2"):
                 await db.login("Duke Nukem","existing password")
             self.assertFalse(await db.login("DUKE NUK-P2","existing password"))
+            self.assertEqual(db.career.view("DUKE NUK-P2")["money"],4321)
+            self.assertEqual(db.career.active("DUKE NUK-P2")["engine"],1)
+            self.assertEqual(db.career.duel("DUKE NUK-P2","PAST"),[3,2])
             self.assertEqual(db.profile("DUKE NUK-P2")["races"],10)
             self.assertEqual(db.profile("DUKE NUKEM")["wins"],0)
             for n in RIVALS:

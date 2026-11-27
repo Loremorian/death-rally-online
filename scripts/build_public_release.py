@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from build_client import ROOT, build_client
 from build_portable import main as build_portable
 
-VERSION = "0.0.1"
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 PREFIX = f"Death-Rally-Online-{VERSION}"
 REPO = "https://github.com/Loremorian/death-rally-online/blob/main/"
 
@@ -60,9 +60,14 @@ def main():
         for extra in client.glob("*.lib"):
             extra.unlink()
         archive(stage/f"{PREFIX}-Windows-Client.zip",client)
+        compiler = ROOT/"tools/inno/ISCC.exe"
+        if not compiler.is_file():
+            raise RuntimeError("Install the Inno Setup compiler in tools/inno before building the release.")
+        subprocess.run([str(compiler),f"/DClientDir={client}",f"/DClientVersion={VERSION}",
+                        f"/O{stage}",str(ROOT/"scripts/client_setup.iss")],check=True)
         server = stage/"Server"
         server.mkdir()
-        for name in ("Dree-Server.exe","assets.json"):
+        for name in ("Dree-Server.exe","assets.json","client-version.txt","server-version.txt"):
             shutil.copy2(portable/"Server"/name,server/name)
         shutil.copytree(portable/"Server/_internal",server/"_internal")
         guides(server)
@@ -73,13 +78,14 @@ def main():
             for name in ("QUICKSTART.md","CREDITS.md","LICENSE"):
                 out.write(server/name,name)
         sums = []
-        for path in sorted(stage.glob(PREFIX+"-*.zip")):
-            with ZipFile(path) as out:
-                assert out.testzip() is None
-                for name in out.namelist():
-                    entry=Path(name)
-                    assert entry.name.lower() not in {"identity.pem","server.log","client.ini","game.log","dr.cfg"}
-                    assert entry.suffix.lower() not in {".bpa",".haf",".sqlite",".sqlite3",".db",".key"}
+        for path in sorted(stage.glob(PREFIX+"-*")):
+            if path.suffix == ".zip":
+                with ZipFile(path) as out:
+                    assert out.testzip() is None
+                    for name in out.namelist():
+                        entry=Path(name)
+                        assert entry.name.lower() not in {"identity.pem","server.log","client.ini","game.log","dr.cfg"}
+                        assert entry.suffix.lower() not in {".bpa",".haf",".sqlite",".sqlite3",".db",".key"}
             sums.append(hashlib.sha256(path.read_bytes()).hexdigest()+"  "+path.name)
             # Copy into the public directory before renaming. Files moved
             # directly from a private Windows temp directory retain its ACL.

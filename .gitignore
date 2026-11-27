@@ -20,5 +20,10 @@ __pycache__/
 *.key
 *.ini
 drmp-*/
+.ssh/
+deploy-private/
+*.ppk
+*.pfx
+*.p12
 src/native/drally.ico
 
