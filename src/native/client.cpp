@@ -114,6 +114,7 @@ class Client {
     std::mt19937 random{std::random_device{}()};
     fs::path runtime;
     MenuArt art;
+    MarketArt marketArt;
     Locale language;
     std::map<int,wstring> captions, hints;
     J countsShown;
@@ -124,6 +125,7 @@ class Client {
     std::vector<Copy> words;
     std::vector<Panel> panels;
     std::vector<std::pair<RECT,int>> portraits;
+    std::vector<std::pair<RECT,bool>> noticePortraits;
     int avatar = 0;
     bool avatarChanged = false, serverPortraits = false;
     static constexpr const wchar_t *guestNames[] = {L"Шлем", L"Гаечка", L"Ветеран", L"Искра", L"Механик", L"Альтушка", L"Скуф"};
@@ -249,6 +251,7 @@ class Client {
     void init() {
         std::iota(rivalOrder.begin(), rivalOrder.end(), 0);
         art.load(runtime);
+        marketArt.load(runtime);
         add(Presence, L"STATIC", L"Онлайн —     ·     Гоняет —", SS_CENTERIMAGE | SS_NOPREFIX);
         add(RegisteredCount, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
         add(Ping, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
@@ -448,6 +451,7 @@ class Client {
         words.clear();
         panels.clear();
         portraits.clear();
+        noticePortraits.clear();
 
         place(Language, 377, 20, 110, 180);
         place(Licenses, 875, 644, 137, 32);
@@ -696,6 +700,7 @@ class Client {
             }
         }
         for (const auto &[bounds,index] : portraits) art.portrait(dc,bounds,index);
+        for (const auto &[bounds,reaper] : noticePortraits) marketArt.portrait(dc,bounds,reaper);
         SetBkMode(dc, TRANSPARENT);
         for (auto &t : words) {
             auto r = rect(t.x, t.y, t.w, t.h);
@@ -756,7 +761,10 @@ class Client {
             int supply=id-SupplyFirst;
             if(supply==selectedSupply) outline(dc,r,gold);
             int center=r.right/2;
-            drawMarketIcon(dc,center-pos(53),pos(23),pos(106),supply);
+            bool purchased=false;
+            for(const auto &item:garage["supplies"].array_items())
+                if(item.string_value()==supplyKeys[supply]) purchased=true;
+            marketArt.item(dc,{center-pos(53),pos(23),center+pos(53),pos(129)},supply,purchased?2:0);
             RECT title={pos(6),pos(133),r.right-pos(6),pos(183)};
             SelectObject(dc,fonts[1]);
             SetTextColor(dc,ink);

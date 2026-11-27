@@ -198,8 +198,9 @@
                 kind=="clean"?L"Кузов почти без повреждений":
                 kind=="reaper"?L"Все соперники разбиты":L"Лидер обогнал на круг. Выплаты за заезд нет.";
             panels.push_back({299,y,686,76});
-            text(319,y+4,480,31,language.tr(title),0,gold);
-            text(319,y+37,545,26,language.tr(detail),1);
+            noticePortraits.emplace_back(rect(312,y+4,55,68),kind=="reaper");
+            text(381,y+4,440,31,language.tr(title),0,gold);
+            text(381,y+37,560,26,language.tr(detail),1);
             auto amount=event["amount"].int_value();
             if(amount>0) text(839,y+5,124,32,L"+$"+std::to_wstring(amount),0,gold,DT_RIGHT|DT_SINGLELINE);
             y+=86;

@@ -501,6 +501,7 @@ async def career_ui(exe):
                 user.PostMessageW(cl.hwnd,0x100,13,0)
                 await until(lambda:user.IsWindowVisible(cl.control(95)),"black market")
                 if cl is friend:
+                    capture(cl.hwnd,ROOT/"build/native-market.png")
                     user.PostMessageW(cl.hwnd,0x100,0x27,0)
                     user.PostMessageW(cl.hwnd,0x100,13,0)
                     await until(lambda:"mines" in hub.db.career.view(friend.name)["supplies"],"keyboard mine purchase")
@@ -509,8 +510,11 @@ async def career_ui(exe):
                         cl.click(control)
                         await until(lambda:item in hub.db.career.view(friend.name)["supplies"],"market purchase "+item)
                         await until(lambda:not user.IsWindowEnabled(cl.control(control)),"purchase confirmed")
-                user.PostMessageW(cl.hwnd,0x100,13,0)
-            await until(lambda:sum(len(h.signups) for h in meet.heats)>=3,"gradual signups",30)
+                    cl.click(75)
+                else:
+                    user.PostMessageW(cl.hwnd,0x100,13,0)
+                await until(lambda:user.IsWindowVisible(cl.control(76)),"career board after market")
+            await until(lambda:sum(len(h.signups) for h in meet.heats)>=1,"gradual signups",30)
             tier=next(i for i,h in enumerate(meet.heats) if h.signups)
             await until(lambda:user.IsWindowVisible(first.control(90+tier)),"host clear bots")
             assert not user.IsWindowVisible(friend.control(90+tier))

@@ -1,54 +1,119 @@
 #pragma once
+#include "common.hpp"
+#include <string_view>
 
-// Original illustrations for the four market cards. Draw in a 100-unit square.
-inline void drawMarketIcon(HDC dc, int x, int y, int size, int supply) {
-    auto px = [&](int v) { return x + MulDiv(v,size,100); };
-    auto py = [&](int v) { return y + MulDiv(v,size,100); };
-    auto shape = [&](COLORREF color, std::initializer_list<POINT> points) {
-        std::vector<POINT> scaled;
-        for(auto p : points) scaled.push_back({px(p.x),py(p.y)});
-        auto brush=CreateSolidBrush(color);
-        auto oldBrush=SelectObject(dc,brush);
-        auto oldPen=SelectObject(dc,GetStockObject(NULL_PEN));
-        Polygon(dc,scaled.data(),int(scaled.size()));
-        SelectObject(dc,oldPen);
-        SelectObject(dc,oldBrush);
-        DeleteObject(brush);
-    };
-    auto oval = [&](int l,int t,int r,int b,COLORREF color) {
-        auto brush=CreateSolidBrush(color);
-        auto oldBrush=SelectObject(dc,brush);
-        auto oldPen=SelectObject(dc,GetStockObject(NULL_PEN));
-        Ellipse(dc,px(l),py(t),px(r),py(b));
-        SelectObject(dc,oldPen);
-        SelectObject(dc,oldBrush);
-        DeleteObject(brush);
-    };
-    const COLORREF steel=RGB(133,154,162), light=RGB(227,226,209), dark=RGB(56,74,81);
-    const COLORREF gold=RGB(244,181,74), red=RGB(181,61,47);
-    if(supply==0) {
-        oval(7,39,93,80,dark);
-        oval(7,28,93,68,steel);
-        oval(19,38,81,60,dark);
-        oval(32,25,68,54,light);
-        oval(39,30,61,46,red);
-        oval(45,32,54,39,gold);
-    } else if(supply==1) {
-        shape(dark,{{7,52},{93,52},{93,75},{7,75}});
-        shape(steel,{{7,46},{93,46},{93,62},{7,62}});
-        for(int offset : {0,26,52}) {
-            shape(light,{{14+offset,54},{25+offset,22},{36+offset,54}});
-            shape(dark,{{25+offset,22},{36+offset,54},{25+offset,54}});
-        }
-    } else if(supply==2) {
-        shape(dark,{{35,14},{67,14},{77,29},{77,81},{64,92},{33,92},{23,81},{23,29}});
-        shape(red,{{31,29},{69,29},{69,77},{61,85},{39,85},{31,77}});
-        shape(steel,{{37,13},{63,13},{63,24},{37,24}});
-        shape(gold,{{53,33},{41,58},{51,58},{46,77},{63,49},{52,49}});
-    } else {
-        shape(dark,{{16,66},{56,26},{56,15},{68,8},{78,12},{68,24},{75,32},{88,22},{90,33},{82,45},{69,47},{31,84},{20,86}});
-        shape(steel,{{15,60},{54,22},{54,12},{66,5},{76,9},{66,21},{73,29},{86,19},{88,30},{80,42},{66,43},{29,80},{18,82}});
-        oval(19,65,32,78,dark);
-        shape(gold,{{47,49},{88,49},{88,56},{74,56},{85,68},{80,73},{67,61},{67,86},{60,86},{60,60},{48,73},{43,68},{55,56},{47,56}});
+// Read the original sprites from the installed game archive, without an atlas on disk.
+class MarketArt {
+    HBITMAP bitmap = nullptr;
+    HDC source = nullptr;
+    HGDIOBJ previous = nullptr;
+
+    static uint32_t uint32_at(std::string_view data, size_t pos) {
+        uint32_t value;
+        memcpy(&value,data.data()+pos,sizeof value);
+        return value;
     }
-}
+
+    static std::string_view entry(std::string_view archive, const char *name) {
+        constexpr size_t header=4+255*17;
+        require(archive.size()>=header,"Invalid MENU.BPA header.");
+        auto count=uint32_at(archive,0);
+        require(count<=255,"Invalid MENU.BPA file count.");
+        size_t offset=header;
+        for(uint32_t i=0;i<count;++i) {
+            size_t at=4+17*i;
+            string decoded;
+            for(size_t j=0;j<13 && archive[at+j];++j) {
+                auto ch=static_cast<unsigned char>(archive[at+j]-0x75+3*int(j));
+                decoded.push_back(char(ch>='a' && ch<='z'?ch-'a'+'A':ch));
+            }
+            auto size=uint32_at(archive,at+13);
+            require(size<=archive.size()-offset,"Invalid MENU.BPA entry size.");
+            if(decoded==name) return archive.substr(offset,size);
+            offset+=size;
+        }
+        throw std::runtime_error(string("Missing MENU.BPA resource: ")+name);
+    }
+
+    static string decode(std::string_view data, size_t expected) {
+        std::vector<string> table(258);
+        for(unsigned i=0;i<256;++i) table[i]=char((i>>3)|(i<<5));
+        string output, previousCode;
+        size_t bit=0;
+        unsigned width=9;
+        while(bit+width<=data.size()*8) {
+            unsigned code=0;
+            for(unsigned j=0;j<width;++j)
+                code|=((static_cast<unsigned char>(data[(bit+j)/8])>>((bit+j)%8))&1u)<<j;
+            bit+=width;
+            if(code==256) break;
+            if(code==257) {
+                table.resize(258);
+                previousCode.clear();
+                width=9;
+                continue;
+            }
+            require(code<table.size() || (code==table.size() && !previousCode.empty()),"Invalid BPK sprite code.");
+            string current=code<table.size()?table[code]:previousCode+previousCode.front();
+            require(!current.empty() && current.size()<=expected-output.size(),"Invalid BPK sprite size.");
+            if(!previousCode.empty() && table.size()<4096) {
+                table.push_back(previousCode+current.front());
+                if(table.size()==(1u<<width) && width<12) ++width;
+            }
+            output+=current;
+            previousCode=std::move(current);
+        }
+        require(output.size()==expected,"Incomplete BPK sprite.");
+        return output;
+    }
+
+    void draw(HDC dc, RECT dest, int x, int y, int w, int h) const {
+        TransparentBlt(dc,dest.left,dest.top,dest.right-dest.left,dest.bottom-dest.top,source,x,y,w,h,RGB(0,0,0));
+    }
+
+public:
+    void load(const fs::path &runtime) {
+        const auto archive=read_file(runtime/L"MENU.BPA");
+        const auto palette=entry(archive,"MENU.PAL");
+        const auto market=decode(entry(archive,"MARKET1E.BPK"),12*96*96);
+        const auto sponsor=decode(entry(archive,"SPONS1B.BPK"),104*128);
+        const auto reaper=decode(entry(archive,"REAPER_X.BPK"),104*128);
+        require(palette.size()>=768,"Incomplete MENU.PAL palette.");
+        constexpr int width=384, height=3*96+128;
+        BITMAPINFO info{};
+        info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=width;
+        info.bmiHeader.biHeight=-height;
+        info.bmiHeader.biPlanes=1;
+        info.bmiHeader.biBitCount=32;
+        void *pixels=nullptr;
+        bitmap=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+        source=CreateCompatibleDC(nullptr);
+        require(bitmap && source && pixels,"Could not load market artwork.");
+        previous=SelectObject(source,bitmap);
+        auto image=static_cast<uint32_t *>(pixels);
+        std::fill_n(image,width*height,0);
+        auto put=[&](std::string_view sprite,int x,int y,int w,int h) {
+            for(int row=0;row<h;++row) {
+                for(int col=0;col<w;++col) {
+                    auto color=static_cast<unsigned char>(sprite[row*w+col])*3;
+                    auto channel=[&](int i) { return static_cast<unsigned char>(palette[color+i])*255u/63u; };
+                    image[(y+row)*width+x+col]=(channel(0)<<16)|(channel(1)<<8)|channel(2);
+                }
+            }
+        };
+        for(int frame=0;frame<12;++frame)
+            put(std::string_view(market).substr(frame*96*96,96*96),(frame%4)*96,(frame/4)*96,96,96);
+        put(sponsor,0,3*96,104,128);
+        put(reaper,104,3*96,104,128);
+    }
+    ~MarketArt() {
+        if(source) {
+            if(previous) SelectObject(source,previous);
+            DeleteDC(source);
+        }
+        if(bitmap) DeleteObject(bitmap);
+    }
+    void item(HDC dc, RECT dest, int item, int row) const { draw(dc,dest,item*96,row*96,96,96); }
+    void portrait(HDC dc, RECT dest, bool reaper) const { draw(dc,dest,reaper?104:0,3*96,104,128); }
+};
