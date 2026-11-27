@@ -13,6 +13,24 @@ from drmp.settings import RIVALS, RIVAL_MODELS
 
 
 class CareerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fourth_place_keeps_collected_cash(self):
+        db=Accounts(":memory:")
+        self.addCleanup(db.db.close)
+        await db.login("DRIVER","password123")
+        slots=[dict(kind="human",name="DRIVER",loadout=db.career.active("DRIVER"))]
+        slots += [dict(kind="bot",name=RIVALS[i]) for i in range(3)]
+        cars=[[0,0,1,4,1], [0,0,1,1,1], [0,0,1,2,1], [0,0,1,3,1]]
+        for tier,value in enumerate((50,60,80)):
+            match=dict(id=f"fourth-{tier}",mode="career",tier=tier,slots=slots,
+                       settings=dict(track=1,car=0,laps=1))
+            before=db.career.view("DRIVER")["money"]
+            receipt=db.finish(match,cars,[[1,500]]*4,[0]*4,[11,0,0,0])["DRIVER"]
+            self.assertEqual(receipt["earned"],0)
+            self.assertEqual(receipt["pickups"],11*value)
+            self.assertEqual(receipt["money"],before+11*value)
+            self.assertEqual(db.career.view("DRIVER")["money"],before+11*value)
+            self.assertEqual(db.finish(match,cars,[[1,500]]*4,[0]*4,[11,0,0,0]),{})
+
     async def test_garage_payout_damage_duels_and_reset(self):
         db=Accounts(":memory:")
         self.addCleanup(db.db.close)

@@ -29,11 +29,13 @@ def run(driver_db, runtime, seed, expected):
                 assert time.monotonic()<deadline,game.shown
                 time.sleep(.001)
     assert not race.error and race.cash_units[0]==expected,(race.error,race.cash_units)
+    assert race.last[0][3] == 4, race.last
     receipt=driver_db.finish(match,race.last,race.laps,race.damage,race.cash_units)["DRIVER"]
     assert receipt["pickups"]==race.cash_units[0]*50 and not receipt["game_over"],receipt
+    assert receipt["earned"] == 0, receipt
     assert balance+receipt["earned"]+receipt["pickups"]==driver_db.career.view("DRIVER")["money"]
     assert driver_db.finish(match,race.last,race.laps,race.damage,race.cash_units)=={}
-    print(f"seed {seed}: {race.cash_units[0]} units, ${receipt['pickups']} collected, balance ${receipt['money']}",flush=True)
+    print(f"seed {seed}: 4th place, {race.cash_units[0]} units, ${receipt['pickups']} collected, balance ${receipt['money']}",flush=True)
 
 
 if __name__=="__main__":
