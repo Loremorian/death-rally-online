@@ -1,4 +1,6 @@
 """Persistent garages. All mutations run inside the caller's SQLite transaction."""
+import json
+
 from .settings import UPGRADES
 
 # Dree cars.c, selectRaceScreen.c, circuit.c and prevRaceScreen.c.
@@ -11,6 +13,9 @@ PARTS = (
     ((5000,7500,10000), (4000,5500,6000,7500), (3200,4550,6950)),
     ((7550,11750,15800,22450), (6000,8500,9750,12500), (5525,7250,12525,15505)))
 REPAIR = (45,125,375,575,825,1625)
+# Post-race garage events in Dree's ui/util/popup.c.
+STREAK_BONUS = (600,1000,2000,3000,4000,5000)
+CLEAN_BONUS = (350,750,1500,3000,4500,6000)
 PICKUP_VALUE = (50,60,80)  # Original values for a starting driver in each league.
 PRIZES = ((750,375,187,0),(3000,1500,375,0),(12000,6000,1500,0))
 SUPPLIES = ("mines","spikes","rocket","sabotage")
@@ -30,6 +35,8 @@ class Career:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS wallets(name TEXT PRIMARY KEY,money INTEGER NOT NULL DEFAULT 100,
                 active INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS career_streaks(name TEXT PRIMARY KEY, wins INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS garage_notices(name TEXT PRIMARY KEY, race TEXT NOT NULL, events TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS supplies(name TEXT, car INTEGER, item TEXT, PRIMARY KEY(name,car,item));
             CREATE TABLE IF NOT EXISTS garage(name TEXT,car INTEGER,engine INTEGER NOT NULL DEFAULT 0,
                 tire INTEGER NOT NULL DEFAULT 0,armour INTEGER NOT NULL DEFAULT 0,damage INTEGER NOT NULL DEFAULT 0,
@@ -65,7 +72,10 @@ class Career:
             next_prices = [costs[level] if level<len(costs) else 0 for costs,level in zip(PARTS[car],details)]
             offers.append(dict(owned=car in owned,price=price,levels=details[:3],damage=details[3],
                                parts=next_prices,repair=repair_price(car,details[3])))
-        return dict(type="garage",money=money,active=active,revision=revision,cars=offers,market=dict(zip(SUPPLIES,MARKET[active])),supplies=self.equipped(name,active))
+        pending = self.db.execute("SELECT race,events FROM garage_notices WHERE name=?", (name,)).fetchone()
+        notice = dict(id=pending[0], events=json.loads(pending[1])) if pending else None
+        return dict(type="garage",money=money,active=active,revision=revision,cars=offers,
+                    market=dict(zip(SUPPLIES,MARKET[active])),supplies=self.equipped(name,active),notice=notice)
 
     def equipped(self,name,car):
         return [r[0] for r in self.db.execute("SELECT item FROM supplies WHERE name=? AND car=? ORDER BY item",(name,car))]
@@ -96,7 +106,29 @@ class Career:
             raise ValueError("Недостаточно денег.")
         self.db.execute("UPDATE wallets SET money=money-?, revision=revision+1 WHERE name=?",(cost,name))
 
-    def settle(self,name,car,damage,payout,pickups=0):
+    def acknowledge_notice(self, name, race):
+        if not isinstance(race, str) or len(race) > 64:
+            raise ValueError("Некорректное уведомление.")
+        self.db.execute("DELETE FROM garage_notices WHERE name=? AND race=?", (name,race))
+
+    def garage_events(self, name, car, *, won, clean, alone, lapped):
+        row = self.db.execute("SELECT wins FROM career_streaks WHERE name=?", (name,)).fetchone()
+        streak = (row[0] if row else 0) + 1 if won else 0
+        events = []
+        if lapped:
+            events.append(dict(kind="lapped", amount=0))
+        if streak == 3:
+            events.append(dict(kind="streak", amount=STREAK_BONUS[car]))
+            streak = 0
+        if clean:
+            events.append(dict(kind="clean", amount=CLEAN_BONUS[car]))
+        if alone:
+            events.append(dict(kind="reaper", amount=STREAK_BONUS[car]))
+        self.db.execute("""INSERT INTO career_streaks VALUES(?,?) ON CONFLICT(name)
+            DO UPDATE SET wins=excluded.wins""", (name,streak))
+        return events
+
+    def settle(self,name,car,damage,payout,pickups=0,*,race=None,won=False,clean=False,alone=False,lapped=False):
         self.db.execute("""INSERT INTO career_history VALUES(?,1,?) ON CONFLICT(name) DO UPDATE SET
             races=races+1,wrecks=wrecks+excluded.wrecks""",(name,damage==100))
         reset = False
@@ -111,9 +143,15 @@ class Career:
             self.db.execute("UPDATE wallets SET active=? WHERE name=?",(other,name))
         else:
             self.db.execute("UPDATE garage SET damage=? WHERE name=? AND car=?",(damage,name,car))
-        self.db.execute("UPDATE wallets SET money=money+?,revision=revision+1 WHERE name=?",(payout+(0 if reset else pickups),name))
+        events = self.garage_events(name,car,won=won,clean=clean,alone=alone,lapped=lapped)
+        bonus = sum(event["amount"] for event in events)
+        if events and race is not None:
+            self.db.execute("""INSERT INTO garage_notices VALUES(?,?,?) ON CONFLICT(name)
+                DO UPDATE SET race=excluded.race,events=excluded.events""", (name,race,json.dumps(events)))
+        self.db.execute("UPDATE wallets SET money=money+?,revision=revision+1 WHERE name=?",
+                        (payout+(0 if reset else pickups)+bonus,name))
         money, = self.db.execute("SELECT money FROM wallets WHERE name=?",(name,)).fetchone()
-        return dict(earned=payout,pickups=0 if reset else pickups,damage=damage,game_over=reset,money=money)
+        return dict(earned=payout,pickups=0 if reset else pickups,damage=damage,game_over=reset,money=money,bonus=bonus)
 
     def society(self,match,cars):
         ordered = sorted(zip(cars,match["slots"]),key=lambda pair:pair[0][3])

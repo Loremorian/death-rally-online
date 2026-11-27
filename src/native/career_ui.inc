@@ -2,6 +2,7 @@
     static constexpr const wchar_t *supplyNames[]={L"Мины",L"Шипы",L"Ракетное топливо",L"Саботаж"};
     void initCareerUI() {
         button(MarketButton,L"В магазин");
+        button(GarageAck,L"Продолжить");
         button(RoundStart,L"Начать заезды");
         for(int i=0;i<4;++i) button(SupplyFirst+i,L"Купить");
         button(RoomType,L"Создать карьерную комнату");
@@ -133,6 +134,10 @@
         panels.push_back({276,72,736,557});
         text(296,88,360,38,language.tr(L"Мастерская"),2);
         if(!garage.is_object()) return;
+        if(garage["notice"].is_object()) {
+            layoutGarageNotice();
+            return;
+        }
         int money=garage["money"].int_value(), active=garage["active"].int_value();
         text(675,88,307,36,balance(),2,gold,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
         for(int i=0;i<6;++i) {
@@ -183,6 +188,24 @@
             place(MarketButton,731,544,254,43);
         }
     }
+    void layoutGarageNotice() {
+        text(695,88,290,38,balance(),2,gold,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+        int y=174;
+        for(const auto &event:garage["notice"]["events"].array_items()) {
+            const auto kind=event["kind"].string_value();
+            const wchar_t *title=kind=="reaper"?L"Жнец":L"Спонсор";
+            const wchar_t *detail=kind=="streak"?L"Три победы подряд":
+                kind=="clean"?L"Кузов почти без повреждений":
+                kind=="reaper"?L"Все соперники разбиты":L"Лидер обогнал на круг. Выплаты за заезд нет.";
+            panels.push_back({299,y,686,76});
+            text(319,y+4,480,31,language.tr(title),0,gold);
+            text(319,y+37,545,26,language.tr(detail),1);
+            auto amount=event["amount"].int_value();
+            if(amount>0) text(839,y+5,124,32,L"+$"+std::to_wstring(amount),0,gold,DT_RIGHT|DT_SINGLELINE);
+            y+=86;
+        }
+        place(GarageAck,731,544,254,43);
+    }
     void layoutMarket() {
         panels.push_back({276,72,736,557});
         text(298,94,440,42,language.tr(L"Чёрный рынок"),2);
@@ -190,12 +213,11 @@
         text(715,94,270,42,balance(),0,gold,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
         text(298,162,680,40,cars[garage["active"].int_value()]+wstring(L"   ·   ")+language.tr(L"На один заезд"),0,gold);
         for(int i=0;i<4;++i) {
-            int y=232+i*67;
+            int x=298+174*i;
             int cost=garage["market"][supplyKeys[i]].int_value();
             bool owned=false;
             for(auto &entry:garage["supplies"].array_items()) if(entry.string_value()==supplyKeys[i]) owned=true;
-            text(314,y,400,44,language.tr(supplyNames[i]),0);
-            place(SupplyFirst+i,735,y,245,43);
+            place(SupplyFirst+i,x,232,163,235);
             label(h(SupplyFirst+i),owned?language.tr(L"Куплено"):L"$"+std::to_wstring(cost));
             enable(SupplyFirst+i,!owned && cost>0 && cost<=garage["money"].int_value());
         }
@@ -270,9 +292,16 @@
             garageSelectActive=id==GarageTab; newsPage=0;
             net.send(Obj{{"type",id==GarageTab?"garage":id==PaperTab?"news":"server_stats"}});
         } else if(id==NewsPrev || id==NewsNext) newsPage=std::max(0,newsPage+(id==NewsNext?1:-1));
-        else if(id==MarketButton) page=Page::Market;
+        else if(id==MarketButton) {
+            page=Page::Market;
+            selectedSupply=-1;
+        }
+        else if(id==GarageAck && page==Page::Garage) {
+            net.send(Obj{{"type","garage_ack"},{"race",garage["notice"]["id"]}});
+        }
         else if(id==RoundStart) net.send(Obj{{"type","start_round"}});
         else if(page==Page::Market && id>=SupplyFirst && id<SupplyFirst+4) {
+            selectedSupply=id-SupplyFirst;
             net.send(Obj{{"type","shop"},{"car",garage["active"]},{"revision",garage["revision"]},{"item",supplyKeys[id-SupplyFirst]}});
         }
         else if(id==ReturnBoard || id==Rematch) {
@@ -292,5 +321,7 @@
             const char *item=id==BuyCar?"buy":id==DriveCar?"drive":id==RepairCar?"repair":upgrades[id-PartFirst];
             net.send(Obj{{"type","shop"},{"car",garageCar},{"revision",garage["revision"]},{"item",item}});
         } else return false;
-        layout(); return true;
+        layout();
+        if(id==MarketButton) SetFocus(h(ReturnBoard));
+        return true;
     }

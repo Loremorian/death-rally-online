@@ -19,7 +19,7 @@ SEQUENCE = CHECKS + 4*STATE.size
 VISIBLE = SEQUENCE + 4
 IMAGE = VISIBLE + STATE.size
 IMAGE_END = IMAGE + 1024 + 320*200
-MAPPING_SIZE = IMAGE_END + 32
+MAPPING_SIZE = IMAGE_END + 48
 WORD = struct.Struct("<I")
 
 
@@ -117,6 +117,6 @@ class LocalRace:
                     show(self.shown, raw)
         if finish and not self.finished:
             self.finished = True
-            send(dict(type="done", cash_units=list(struct.unpack_from("<4i",self.memory,IMAGE_END+16)), damage=list(struct.unpack_from("<4i",self.memory,IMAGE_END)), **self.state(VISIBLE)))
+            send(dict(type="done", progress=list(struct.unpack_from("<4i",self.memory,IMAGE_END+32)), cash_units=list(struct.unpack_from("<4i",self.memory,IMAGE_END+16)), damage=list(struct.unpack_from("<4i",self.memory,IMAGE_END)), **self.state(VISIBLE)))
         if not self.finished and self.process.poll() is not None and not WORD.unpack_from(self.memory, 12)[0]:
             raise RuntimeError(f"Локальный Dree завершился с кодом {self.process.returncode}.")

@@ -1,6 +1,7 @@
 #include "network.hpp"
 #include "window.hpp"
 #include "menu_art.hpp"
+#include "market_art.hpp"
 #include "locale.hpp"
 #include "client_version.h"
 #include <shellapi.h>
@@ -50,7 +51,7 @@ enum Id {
     ChoosePortrait, AvatarFirst,
     GarageTab=65, PaperTab, ServerStats, RoomType, BuyCar, DriveCar, RepairCar, PartFirst,
     ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, Fun, InfiniteMines, InfiniteTurbo,
-    ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99,
+    ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99, GarageAck=109,
     TrackFirst = 100,
     CarFirst = 120,
     PaintFirst = 140
@@ -153,7 +154,7 @@ class Client {
     bool connecting = false, ready = false, savePass = false, loginFailed = false,
          musicAttempted = false, customPreset = false;
     int color = 0;
-    int paletteIndex=0, garageCar=0, newsPage=0, selectedHeat=0;
+    int paletteIndex=0, garageCar=0, newsPage=0, selectedHeat=0, selectedSupply=-1;
     bool garageSelectActive=false, paintChosen=false, boardRequested=false;
     string copper;
     Picture tinted[6];
@@ -751,7 +752,20 @@ class Client {
         face(dc,r,pressed ? canvas : bg,active || (primary && !disabled) ? gold : edge);
         if (active) outline(dc, r, gold);
         SetBkMode(dc, TRANSPARENT);
-        if (page==Page::Garage && (id==RepairCar || (id>=PartFirst && id<PartFirst+3))) {
+        if (page==Page::Market && id>=SupplyFirst && id<SupplyFirst+4) {
+            int supply=id-SupplyFirst;
+            if(supply==selectedSupply) outline(dc,r,gold);
+            int center=r.right/2;
+            drawMarketIcon(dc,center-pos(53),pos(23),pos(106),supply);
+            RECT title={pos(6),pos(133),r.right-pos(6),pos(183)};
+            SelectObject(dc,fonts[1]);
+            SetTextColor(dc,ink);
+            DrawTextW(dc,language.tr(supplyNames[supply]).c_str(),-1,&title,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
+            r.top=pos(182);
+            SelectObject(dc,fonts[0]);
+            SetTextColor(dc,disabled?muted:gold);
+            DrawTextW(dc,caption(d.hwndItem).c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        } else if (page==Page::Garage && (id==RepairCar || (id>=PartFirst && id<PartFirst+3))) {
             int kind=id==RepairCar?3:id-PartFirst;
             int level=kind==3?0:std::min(3,garage["cars"][garageCar]["levels"][kind].int_value());
             int center=r.right/2;
@@ -1618,8 +1632,14 @@ public:
             if (msg.message == WM_KEYDOWN && GetAncestor(msg.hwnd,GA_ROOT)==main) {
                 int id = GetDlgCtrlID(msg.hwnd);
                 if (msg.wParam == VK_RETURN && !(msg.lParam & (1u<<30))) {
+                    if(page==Page::Garage && IsWindowVisible(h(GarageAck))) { action(GarageAck,BN_CLICKED); continue; }
                     if(page==Page::Garage && IsWindowVisible(h(MarketButton))) { action(MarketButton,BN_CLICKED); continue; }
-                    if(page==Page::Market) { action(ReturnBoard,BN_CLICKED); continue; }
+                    if(page==Page::Market) {
+                        int choice=id>=SupplyFirst && id<SupplyFirst+4?id-SupplyFirst:selectedSupply;
+                        if(id==ReturnBoard || choice<0) action(ReturnBoard,BN_CLICKED);
+                        else if(IsWindowEnabled(h(SupplyFirst+choice))) action(SupplyFirst+choice,BN_CLICKED);
+                        continue;
+                    }
                     if(page==Page::Race && atBoard()) {
                         int choice=id>=HeatFirst && id<HeatFirst+3?id-HeatFirst:selectedHeat;
                         if(IsWindowEnabled(h(HeatFirst+choice))) action(HeatFirst+choice,BN_CLICKED);
@@ -1643,6 +1663,15 @@ public:
                         SendMessageW(msg.hwnd,BM_CLICK,0,0);
                         continue;
                     }
+                }
+                if(page==Page::Market && (msg.wParam==VK_LEFT || msg.wParam==VK_RIGHT)) {
+                    int previous=id>=SupplyFirst && id<SupplyFirst+4?id-SupplyFirst:selectedSupply;
+                    int step=msg.wParam==VK_LEFT?-1:1;
+                    selectedSupply=previous<0?(step>0?0:3):(previous+step+4)%4;
+                    HWND card=h(SupplyFirst+selectedSupply);
+                    SetFocus(IsWindowEnabled(card)?card:main);
+                    layout();
+                    continue;
                 }
                 if (msg.wParam>=VK_LEFT && msg.wParam<=VK_DOWN) {
                     if(page==Page::Race && atBoard()) {

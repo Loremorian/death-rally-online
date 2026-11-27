@@ -1,6 +1,6 @@
 # Death Rally Online
 
-[Русский](README.ru.md) · [Download v0.0.1-r2](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1-r2) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
+[Русский](README.ru.md) · [Download v0.0.1-r3](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1-r3) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
 
 ## Public server is online
 

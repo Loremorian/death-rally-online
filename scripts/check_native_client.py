@@ -501,7 +501,11 @@ async def career_ui(exe):
                 user.PostMessageW(cl.hwnd,0x100,13,0)
                 await until(lambda:user.IsWindowVisible(cl.control(95)),"black market")
                 if cl is friend:
-                    for item,control in (("mines",95),("spikes",96),("rocket",97),("sabotage",98)):
+                    user.PostMessageW(cl.hwnd,0x100,0x27,0)
+                    user.PostMessageW(cl.hwnd,0x100,13,0)
+                    await until(lambda:"mines" in hub.db.career.view(friend.name)["supplies"],"keyboard mine purchase")
+                    await until(lambda:not user.IsWindowEnabled(cl.control(95)),"keyboard purchase confirmed")
+                    for item,control in (("spikes",96),("rocket",97),("sabotage",98)):
                         cl.click(control)
                         await until(lambda:item in hub.db.career.view(friend.name)["supplies"],"market purchase "+item)
                         await until(lambda:not user.IsWindowEnabled(cl.control(control)),"purchase confirmed")
@@ -552,6 +556,11 @@ async def career_ui(exe):
             capture(first.hwnd,ROOT/"build/native-results.png")
             assert first.caption(43)=="To workshop"
             user.PostMessageW(first.hwnd,0x100,13,0)
+            await until(lambda:user.IsWindowVisible(first.control(109)) or user.IsWindowVisible(first.control(70)),
+                        "garage or post-race notice")
+            if user.IsWindowVisible(first.control(109)):
+                capture(first.hwnd,ROOT/"build/native-garage-notice.png")
+                user.PostMessageW(first.hwnd,0x100,13,0)
             await until(lambda:user.IsWindowVisible(first.control(70)),"workshop after race")
             assert user.IsWindowVisible(first.control(94))
             first.click(66)

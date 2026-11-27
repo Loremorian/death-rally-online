@@ -44,7 +44,7 @@ class Accounts:
                 for table in ("players","driver_stats","records","portraits"):
                     self.db.execute(f"UPDATE {table} SET name=? WHERE name=?", (alias,name))
                 existing = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                for table in ("wallets","garage","career_history","lap_news"):
+                for table in ("wallets","garage","career_history","lap_news","supplies","career_streaks","garage_notices"):
                     if table in existing:
                         self.db.execute(f"UPDATE {table} SET name=? WHERE name=?", (alias,name))
                 if "editions" in existing:
@@ -112,7 +112,7 @@ class Accounts:
             self.db.execute("INSERT INTO portraits VALUES(?,?) ON CONFLICT(name) DO UPDATE SET avatar=excluded.avatar",
                             (name, avatar))
 
-    def finish(self, match, cars, laps, damage=None, cash_units=None):
+    def finish(self, match, cars, laps, damage=None, cash_units=None, progress=None):
         cfg = match["settings"]
         if cfg.get("unlimited_mines") or cfg.get("unlimited_turbo"):
             return {}
@@ -134,10 +134,17 @@ class Accounts:
                     bot_index += 1
                 finished = bool(car[4] and count == cfg["laps"])
                 if match.get("mode")=="career" and not bot:
-                    payout = PRIZES[match["tier"]][car[3]-1] if finished and damage[index]<100 else 0
-                    pickups = cash_units[index]*PICKUP_VALUE[match["tier"]] if cash_units and car[3] != 4 else 0
-                    receipts[slot["name"]] = self.career.settle(slot["name"],model,damage[index],payout,
-                        pickups)
+                    place = car[3]
+                    survived = damage[index] < 100
+                    lapped = progress is not None and max(progress) - progress[index] > 65536 and survived and not finished
+                    payout = PRIZES[match["tier"]][place-1] if finished and survived and not lapped else 0
+                    pickups = cash_units[index]*PICKUP_VALUE[match["tier"]] if cash_units and place != 4 and not lapped else 0
+                    receipts[slot["name"]] = self.career.settle(
+                        slot["name"],model,damage[index],payout,pickups,race=match["id"],
+                        won=finished and survived and place == 1,
+                        clean=place != 4 and damage[index] < 3 and not lapped and cfg.get("weapons",True),
+                        alone=survived and sum(d == 100 for d in damage) == 3,
+                        lapped=lapped)
                 self.db.execute("""INSERT INTO driver_stats(name,races,finished,podiums,laps,multiplayer)
                     VALUES(?,1,?,?,?,?) ON CONFLICT(name) DO UPDATE SET races=races+1,
                     finished=finished+excluded.finished, podiums=podiums+excluded.podiums,

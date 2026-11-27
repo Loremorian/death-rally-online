@@ -87,8 +87,47 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             match["id"] += "-third"
             receipt=db.finish(match,cars,[[1,500]]*4,[0]*4,[11,0,0,0])["DRIVER"]
             self.assertEqual(receipt["pickups"],11*value)
-            self.assertEqual(receipt["money"],before+receipt["earned"]+11*value)
+            self.assertEqual(receipt["money"],before+receipt["earned"]+11*value+350)
             cars[0][3],cars[3][3]=4,3
+
+    async def test_garage_events_pay_once_and_reset_the_streak(self):
+        db=Accounts(":memory:")
+        self.addCleanup(db.db.close)
+        await db.login("DRIVER","password123")
+        slots=[dict(kind="human",name="DRIVER")]
+        slots += [dict(kind="bot",name=RIVALS[i]) for i in range(3)]
+
+        def finish(race,place=1,damage=(2,20,20,20),lapped=False):
+            order=[place]+[i for i in range(1,5) if i!=place]
+            match=dict(id=race,mode="career",tier=0,slots=slots,settings=dict(track=1,car=0,laps=2))
+            cars=[[0,0,2,p,int(d<100)] for p,d in zip(order,damage)]
+            laps=[[2,500] if d<100 else [0,0] for d in damage]
+            progress=[75000]*4
+            if lapped:
+                cars[0][2]=1
+                cars[0][4]=0
+                laps[0]=[0,0]
+                progress[0]=3000
+            return db.finish(match,cars,laps,damage,[1,0,0,0],progress)
+
+        self.assertEqual(finish("first")["DRIVER"]["bonus"],350)
+        self.assertEqual(finish("second")["DRIVER"]["bonus"],350)
+        third=finish("third",damage=(2,100,100,100))["DRIVER"]
+        self.assertEqual(third["bonus"],1550)
+        self.assertEqual(finish("third"),{})
+        notice=db.career.view("DRIVER")["notice"]
+        self.assertEqual(notice,{"id":"third","events":[
+            {"kind":"streak","amount":600},{"kind":"clean","amount":350},{"kind":"reaper","amount":600}]})
+        with db.db:
+            db.career.acknowledge_notice("DRIVER","second")
+        self.assertEqual(db.career.view("DRIVER")["notice"],notice)
+        with db.db:
+            db.career.acknowledge_notice("DRIVER","third")
+        self.assertIsNone(db.career.view("DRIVER")["notice"])
+        lapped=finish("lapped",place=3,lapped=True)["DRIVER"]
+        self.assertEqual((lapped["earned"], lapped["pickups"], lapped["bonus"]),(0,0,0))
+        self.assertEqual(db.career.view("DRIVER")["notice"]["events"],[{"kind":"lapped","amount":0}])
+        self.assertEqual(finish("next",damage=(3,20,20,20))["DRIVER"]["bonus"],0)
 
     async def test_garage_payout_damage_duels_and_reset(self):
         db=Accounts(":memory:")
@@ -195,7 +234,7 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
             for t in range(70,351,70):
                 for who in race.players:
                     race.report(who,dict(base,type="checkpoint",tick=t))
-            msg=dict(base,type="done",tick=351,damage=[0]*4)
+            msg=dict(base,type="done",tick=351,damage=[0]*4,progress=[0]*4)
             race.report("A",dict(msg,cash_units=[11,1,0,0]))
             race.report("B",dict(msg,cash_units=second))
             return race

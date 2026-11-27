@@ -27,13 +27,13 @@ typedef struct {
     State visible;
     uint32_t palette[256];
     unsigned char pixels[320*200];
-    int32_t damage[4], cash_units[4];
+    int32_t damage[4], cash_units[4], progress[4];
 } RaceMemory;
 
 extern RaceParticipantIngame raceParticipantIngame[4];
 extern int palette[256], screenPtr, userRaceOrder_4A9EA8, framesAfterEndRaceOrCrash_4AA508;
 extern int dword_503500, dword_4A9EA4;
-extern int deployedMines_464F60;
+extern int deployedMines_464F60, circuitVaiZones_4A685C;
 static RaceMemory *memory;
 static int slot;
 static unsigned seed;
@@ -132,6 +132,12 @@ void drmp_camera_end(void) {
         state->cars[i][2] = car->currentLap_4A7E08;
         state->cars[i][3] = car->racePosition_4A7E09;
         state->cars[i][4] = car->hasFinishedTheRace_4A7E0C;
+        /* Race position in fixed-point laps, using Dree's ordered AI sectors. */
+        int zones = circuitVaiZones_4A685C;
+        int sector = car->actualVaiZone_4A7D00;
+        memory->progress[i] = car->hasFinishedTheRace_4A7E0C ? 65536 * car->currentLap_4A7E08 :
+            65536 * (car->currentLap_4A7E08 - 1) +
+            (zones > 0 && sector >= 0 && sector <= zones ? 65536 * sector / zones : 0);
         memory->cash_units[i] = raceParticipant2[i].moneyPicked;
         int life = raceParticipant2[i].damageBar_4A6898;
         memory->damage[i] = life <= 0 ? 100 : life >= 102400 ? 0 : (102400-life)/1024;

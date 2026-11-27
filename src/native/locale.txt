@@ -257,3 +257,11 @@ Fun · вне зачёта|Fun · unranked|Fun · sin clasificar|Fun · 不计�
 На один заезд|For the next race|Para la próxima carrera|仅限下一场
 Начать заезды|Start races|Iniciar carreras|开始比赛
 Ожидаем старта админа.|Waiting for the host to start.|Esperando al anfitrión.|等待房主开始比赛。
+Жнец|Reaper|Segador|收割者
+Спонсор|Sponsor|Patrocinador|赞助商
+Три победы подряд|Three wins in a row|Tres victorias seguidas|三连胜
+Кузов почти без повреждений|Almost no body damage|Carrocería casi intacta|车身几乎无损
+Все соперники разбиты|All rivals wrecked|Todos los rivales destrozados|所有对手的车辆均被摧毁
+Лидер обогнал на круг. Выплаты за заезд нет.|Lapped by the leader. No race payout.|El líder te dobló. Sin premio.|被领先者套圈，无比赛奖金。
+Шипы|Spikes|Pinchos|尖刺
+Продолжить|Continue|Continuar|继续

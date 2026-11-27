@@ -23,6 +23,7 @@ class Race:
         self.last = None
         self.damage = None
         self.cash_units = None
+        self.progress = None
         self.agreed_tick = 0
         self.crossings = [[0,0] for _ in range(4)]
         self.laps = [[0,0] for _ in range(4)]
@@ -80,7 +81,13 @@ class Race:
             group = self.finished
         cash_units = None
         damage = None
+        progress = None
         if kind=="done" and self.match.get("mode")=="career":
+            progress = msg.get("progress")
+            if not isinstance(progress,list) or len(progress)!=4 or any(
+                    type(pos) is not int or not (car[2]-1)*65536 <= pos <= car[2]*65536
+                    for pos,car in zip(progress,cars)):
+                raise ValueError("Некорректный отчёт о дистанции.")
             cash_units = msg.get("cash_units")
             if not isinstance(cash_units,list) or len(cash_units)!=4 or any(
                     type(n) is not int or not 0<=n<=10*(16+tick//60) for n in cash_units):
@@ -88,7 +95,7 @@ class Race:
             damage = msg.get("damage")
             if not isinstance(damage,list) or len(damage)!=4 or any(type(d) is not int or not 0<=d<=100 for d in damage):
                 raise ValueError("Некорректные повреждения машин.")
-        group[index] = (tick, digest, cars, laps, damage, cash_units)
+        group[index] = (tick, digest, cars, laps, damage, cash_units, progress)
         if any(state != group[index] for state in group.values()):
             self.error = f"Рассинхронизация на такте {tick}. Заезд остановлен."
         elif len(group) == len(self.players):
@@ -108,6 +115,7 @@ class Race:
             if kind=="done":
                 self.damage = damage
                 self.cash_units = cash_units
+                self.progress = progress
             if kind == "checkpoint":
                 del self.checks[tick]
 

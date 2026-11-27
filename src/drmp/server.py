@@ -159,6 +159,10 @@ class Server:
             Room.send(p.writer,self.db.career.news())
         elif kind == "server_stats":
             Room.send(p.writer,self.db.career.stats(len(self.online)))
+        elif kind == "garage_ack":
+            with self.db.db:
+                self.db.career.acknowledge_notice(p.name,msg.get("race"))
+            Room.send(p.writer,self.db.career.view(p.name))
         elif kind in ("garage","shop"):
             if kind=="shop":
                 if room and (room.state!="waiting" or p.ready):
@@ -255,7 +259,7 @@ class Server:
             raise ValueError("Сначала выберите комнату.")
 
     def record(self, room, race, cars):
-        receipts = self.db.finish(race.match,cars,race.laps,race.damage,race.cash_units)
+        receipts = self.db.finish(race.match,cars,race.laps,race.damage,race.cash_units,race.progress)
         log.info("finish room=%s match=%s tick=%s human_reports=%d cars=%s laps=%s",
                  room.id,race.match["id"],race.tick,len(race.players),cars,race.laps)
         return receipts

@@ -166,7 +166,7 @@ struct SharedRace {
     Snapshot visible;
     RGBQUAD palette[256];
     BYTE pixels[64000];
-    int32_t damage[4], cash_units[4];
+    int32_t damage[4], cash_units[4], progress[4];
 };
 static_assert(sizeof(Snapshot) == 120 && offsetof(SharedRace, pixels) == 2668);
 inline LONG shared_read(LONG &word) { return InterlockedCompareExchange(&word, 0, 0); }
@@ -354,6 +354,7 @@ public:
                     if (finished && !done && s.tick == finished && s.tick < checked + 70) {
                         auto final=report("done", s).object_items();
                         final["cash_units"]=Arr(mem->cash_units,mem->cash_units+4);
+                        final["progress"]=Arr(mem->progress,mem->progress+4);
                         final["damage"]=Arr(mem->damage,mem->damage+4);
                         send(final);
                         done = true;
