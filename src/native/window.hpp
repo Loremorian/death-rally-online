@@ -331,6 +331,13 @@ public:
     wstring loading;
     std::function<void(int)> input;
     std::function<void()> leave;
+    void hideAfterDestruction() {
+        pressed.clear();
+        controls();
+        race_input_focus(nullptr);
+        race_cursor(hwnd,false);
+        ShowWindow(hwnd,SW_HIDE);
+    }
     RaceView(Engine &eng, wstring title, wstring message, std::function<void(int)> keys, std::function<void()> quit)
         : engine(eng), loading(std::move(message)), input(keys), leave(quit) {
         baseTitle=title;

@@ -13,6 +13,7 @@
 Создать|Create|Crear|创建
 Создать аркадную комнату|Create Arcade Room|Crear sala Arcade|创建街机房间
 Создать карьерную комнату|Create Career Room|Crear sala Carrera|创建生涯房间
+Машина уничтожена. Ожидаем окончания гонки.|Car destroyed. Waiting for the race to finish.|Coche destruido. Esperando el final de la carrera.|赛车已损毁，等待比赛结束。
 Выйти из комнаты|Leave room|Salir de la sala|离开房间
 Готов|Ready|Listo|准备
 Старт|Start|Iniciar|开始

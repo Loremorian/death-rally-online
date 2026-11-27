@@ -172,6 +172,7 @@ class Engine {
     int accepted = 0, checked = 0;
     unsigned previousKeys = 0;
     bool loaded = false, done = false;
+    int playerSlot = -1;
     J report(const char *kind, const Snapshot &s) const {
         Arr cars, laps;
         for (auto &c : s.cars)
@@ -183,6 +184,9 @@ class Engine {
     }
 
 public:
+    bool playerDestroyed() const {
+        return mem && loaded && playerSlot >= 0 && mem->damage[playerSlot] >= 100;
+    }
     struct Bitmap {
         BITMAPINFOHEADER header;
         RGBQUAD palette[256];
@@ -281,6 +285,7 @@ public:
                 env[L"DRMP_NAME" + std::to_wstring(humans++)] = name;
             }
         require(slot >= 0, "Игрок отсутствует в составе.");
+        playerSlot = slot;
         env[L"DRMP_HUMANS"] = std::to_wstring(humans);
         env[L"DRMP_SLOT"] = std::to_wstring(slot);
         for (auto &frame : frames) frame.bitmap.header = {sizeof(BITMAPINFOHEADER), 320, -200, 1, 8, BI_RGB, 64000, 0, 0, 256, 0};

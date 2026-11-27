@@ -1322,7 +1322,15 @@ class Client {
                     tracks[index_of(m["settings"]["track"], 1, 9) - 1],
                 language.tr(L"Загрузка трассы…"),
                 [this](int keys) { net.send(Obj{{"type", "input"}, {"id", match}, {"keys", keys}}); },
-                [this]() { net.send(Obj{{"type", "leave"}}); });
+                [this]() {
+                    if (engine && view && engine->playerDestroyed()) {
+                        view->hideAfterDestruction();
+                        notice = L"Машина уничтожена. Ожидаем окончания гонки.";
+                        layout();
+                    } else {
+                        net.send(Obj{{"type", "leave"}});
+                    }
+                });
             notice = L"Идёт гонка.";
         } else if (kind == "t") {
             if (engine && !offlineRace) engine->inputRun(m);
