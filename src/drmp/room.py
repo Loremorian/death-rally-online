@@ -78,7 +78,7 @@ class Room:
         return {"type": "lobby", "room": self.id, "title": self.title, "bot_names": [f"Бот {i+1}" for i in range(4-len(self.players))], "state": self.state, "host": self.host_id,
                 "players": drivers, "mode":self.mode, "tier":self.tier,"signed":[RIVALS[i] for i in self.signups] if self.meet else [],
                 "tracks":TRACK_POOLS[self.tier] if self.mode=="career" else list(range(1,10)),
-                "prizes": PRIZES[self.tier], "rematch":self.previous is not None,
+                "prizes": PRIZES[self.tier], "rematch":self.mode == "arcade" and self.previous is not None,
                 "bots": 4 - len(self.players), "settings": self.settings,
                 "settings_ack": self.settings_ack,
                 "capabilities": ["lobby", "network_race", "solo_quick_race"]}
@@ -117,13 +117,11 @@ class Room:
                 cfg = dict(self.settings)
                 for s in slots:
                     s["loadout"] = self.hub.db.career.active(s["name"])
-                rivals = [] if self.previous and self.votes == set(self.players) else self.meet.grid(self)
+                rivals = self.meet.grid(self)
             else:
                 cfg, rivals = draw_grid(self.settings,{p.name for p in self.players.values()},secrets.SystemRandom())
             if self.previous and self.votes == set(self.players):
                 rivals = [s["rival"] for s in self.previous["slots"] if s["kind"]=="bot"]
-                if self.meet:
-                    cfg["track"] = self.previous["settings"]["track"]
                 cfg["bot_cars"] = list(self.previous["settings"]["bot_cars"])
             if self.mode=="career":
                 cfg["bot_cars"] = [RIVAL_MODELS[i] for i in rivals]+[-1]*(3-len(rivals))
@@ -159,7 +157,7 @@ class Room:
         try:
             cars = await race.run()
             receipts = self.hub.record(self, race, cars)
-            self.previous = race.match
+            self.previous = race.match if self.mode == "arcade" else None
             if self.meet:
                 self.meet.next_board(self)
             for p in self.players.values():
@@ -198,7 +196,7 @@ class Room:
                 raise ValueError("Этот цвет сейчас недоступен.")
             player.paint = value
             self.broadcast(self.roster())
-        elif kind == "rematch" and self.previous and self.state=="waiting":
+        elif kind == "rematch" and self.mode == "arcade" and self.previous and self.state=="waiting":
             self.votes.add(player.id)
             player.ready = True
             if self.votes == set(self.players):

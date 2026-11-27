@@ -13,6 +13,38 @@ from drmp.settings import RIVALS, RIVAL_MODELS
 
 
 class CareerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_arcade_rematch_still_starts(self):
+        hub=Service(countdown=0,assets="a"*64)
+        port=await hub.listen(port=0)
+        writers=[]
+        try:
+            for name in ("FIRST", "FRIEND"):
+                _,writer,_=await hub.client(port,name,"a"*64,enter=False)
+                writers.append(writer)
+            first,friend=hub.online.values()
+            hub.action(first,dict(type="create",mode="arcade"))
+            room=hub.members[first.id]
+            hub.action(friend,dict(type="join",room=room.id))
+            for player in (first,friend): hub.action(player,dict(type="ready",value=True))
+            hub.action(first,dict(type="start"))
+            async with asyncio.timeout(2):
+                while room.race is None: await asyncio.sleep(.01)
+            original=room.race.match
+            hub.action(first,dict(type="reset"))
+            room.previous=original
+            self.assertTrue(room.roster()["rematch"])
+            hub.action(first,dict(type="rematch"))
+            self.assertIsNone(room.race)
+            hub.action(friend,dict(type="rematch"))
+            async with asyncio.timeout(2):
+                while room.race is None: await asyncio.sleep(.01)
+            self.assertNotEqual(room.race.match["id"],original["id"])
+            self.assertEqual(room.race.match["slots"],original["slots"])
+        finally:
+            for writer in writers: writer.close()
+            await asyncio.gather(*(writer.wait_closed() for writer in writers),return_exceptions=True)
+            await hub.close()
+
     async def test_fourth_place_forfeits_collected_cash(self):
         db=Accounts(":memory:")
         self.addCleanup(db.db.close)
@@ -187,17 +219,16 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
                 humans=2 if tier==0 else 1
                 self.assertEqual([s["rival"] for s in match["slots"][humans:]],before[tier][:4-humans])
                 self.assertTrue(all(s["loadout"]["car"]==0 for s in match["slots"][:humans]))
-            # A rematch requires both humans and reuses the previous rivals under a fresh match ID.
+            # Career never advertises or accepts a rematch, even for an old client.
             lane=a.heats[0]
             original=lane.race.match
             act(peers[0],"reset")
             lane.previous=original
-            act(peers[0],"rematch")
+            self.assertFalse(lane.roster()["rematch"])
+            with self.assertRaises(ValueError): act(peers[0],"rematch")
+            with self.assertRaises(ValueError): act(peers[3],"rematch")
             self.assertIsNone(lane.race)
-            act(peers[3],"rematch")
-            await asyncio.sleep(.05)
-            self.assertNotEqual(lane.race.match["id"],original["id"])
-            self.assertEqual(lane.race.match["slots"],original["slots"])
+            self.assertFalse(any(p.ready for p in lane.players.values()))
             self.assertTrue(all(h.race is None for h in hub.visitors[peers[4].id].heats))
             self.assertEqual(hub.db.career.stats(5)["races"],0)
             with self.assertRaises(ValueError): act(peers[0],"shop",item="repair",car=0,revision=0)
