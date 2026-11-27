@@ -2,19 +2,23 @@
 
 [Русский](README.ru.md) · [Download v0.0.1-r1](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1-r1) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
 
+## Public server is online
+
+**Join the game at `109.69.17.59:27960`.** The address is already filled in on first launch. Download the Windows installer and race with friends and classic rivals.
+
 **C++ · Windows lobby** &nbsp; | &nbsp; **C · racing engine** &nbsp; | &nbsp; **Python · dedicated server**
 
 ![Fan art of Susie Stock and Nasty Nick after a race](docs/images/susie-nick-poster-final.png)
 
 Race your friends and the original Death Rally drivers on nine classic tracks. Two friends can race two bots, four friends can fill the grid, and a lone driver can take on three familiar rivals.
 
-![Four cars on the starting grid in Death Rally Online](docs/images/race.png)
+![Career board with classic rivals and their cars](docs/images/career-signup.png)
 
 ## Choose your race
 
-| The workshop | Career race board |
+| The workshop | Race against classic rivals |
 | --- | --- |
-| ![Car selection and workshop upgrades](docs/images/garage.png) | ![Three career leagues accepting drivers](docs/images/signup.png) |
+| ![Car selection and workshop upgrades](docs/images/garage.png) | ![A race with Sam Speed, Nasty Nick and Suzy Stock](docs/images/classic-race.png) |
 
 **Arcade.** Pick the circuit, laps, car and upgrades. Mix bot models, enable mines or a spiked bumper. Unlimited boost and mines are available for unranked races.
 
@@ -26,15 +30,13 @@ Race your friends and the original Death Rally drivers on nine classic tracks. T
 
 Remember Sam Speed, Jane Honda and the other rivals from your childhood? They are back on the grid. Classic drivers gradually sign up for career races and build their own records in every completed, ranked server race. They share the win leaderboard with human players and compete for the fastest lap for each car and track. Bring friends or race three familiar faces on your own. Just race and have fun.
 
-**The public server is online** at `109.69.17.59:27960`. New clients use this address by default. You can also host your own server.
-
 Have an idea or found a bug? [Open an issue](https://github.com/Loremorian/death-rally-online/issues/new/choose). English and Russian are welcome.
 
 Join the [community discussions](https://github.com/Loremorian/death-rally-online/discussions). To report a security issue privately, use [GitHub's private reporting](https://github.com/Loremorian/death-rally-online/security/advisories/new).
 
 ## Play
 
-Install the Windows client or extract the portable version. Launch `DreeClient.exe` and select `MENU.BPA` from your installed Windows edition of Death Rally (Classic) on first launch. Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
+Install the Windows client and launch `DreeClient.exe`. The installer includes the game files. The portable ZIP uses files from an installed Windows edition of Death Rally (Classic). Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
 
 ## Build and fork
 

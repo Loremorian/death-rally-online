@@ -34,10 +34,18 @@ def build_client(output=EXE, *, bundled_art=True):
     source = ROOT / "src/native"
     compiler = ROOT / "tools/zig-windows-x86_64-0.13.0/zig.exe"
     env = {**os.environ, "ZIG_GLOBAL_CACHE_DIR": str(ROOT / "build/zig-cache")}
+    if bundled_art:
+        artwork = build_menu_resource(ROOT)
+    else:
+        icon_dir = ROOT / "build/client-icon"
+        icon_dir.mkdir(parents=True, exist_ok=True)
+        copy2(ROOT / "Drally-OfWin/DR.ICO", icon_dir / "rally.ico")
+        artwork = icon_dir / "icon.rc"
+        artwork.write_text('103 ICON "rally.ico"\n', encoding="ascii")
     subprocess.run([str(compiler), "c++", "-target", "x86_64-windows-gnu", "-std=c++17",
                     "-Os", "-s", "-municode", "-Wl,--subsystem,windows", "-Wno-unqualified-std-cast-call",
                     "-I" + str(rival_include()), str(source / "client.cpp"), str(source / "client.rc"),
-                    *([str(build_menu_resource(ROOT))] if bundled_art else []),
+                    str(artwork),
                     str(source / "json11/json11.cpp"), "-lws2_32", "-lcrypt32", "-lsecur32",
                     "-liphlpapi", "-lgdi32", "-lmsimg32", "-lshell32", "-lcomctl32", "-lcomdlg32", "-luxtheme", "-lole32", "-o", str(output)], cwd=source, check=True, env=env)
     print(f"{output} ({output.stat().st_size:,} bytes)")

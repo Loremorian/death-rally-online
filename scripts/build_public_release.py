@@ -13,6 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from build_client import ROOT, build_client
 from build_portable import main as build_portable
+from lobby_art import write_menu_art
 
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 PREFIX = f"Death-Rally-Online-{VERSION}"
@@ -60,6 +61,23 @@ def main():
         for extra in client.glob("*.lib"):
             extra.unlink()
         archive(stage/f"{PREFIX}-Windows-Client.zip",client)
+        # The installer contains a complete, ready-to-run game. The portable
+        # archive above retains the separate preparation workflow.
+        for name, expected in filenames.items():
+            source = private / name
+            if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
+                raise ValueError(f"Incorrect game file: {name}")
+            destination = client / name
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            if not destination.exists():
+                shutil.copyfile(source, destination)
+        for name in ("ENDANI.haf", "ENDANI0.HAF", "SANIM.haf"):
+            source = private / name
+            if source.is_file():
+                shutil.copyfile(source, client / name)
+        shutil.copyfile(ROOT / "Drally-OfWin/DR.ICO", client / "DR.ICO")
+        shutil.copyfile(ROOT / "Drally-OfWin/license.txt", client / "licenses/Death-Rally-EULA.txt")
+        write_menu_art(client, client / "previews")
         compiler = ROOT/"tools/inno/ISCC.exe"
         if not compiler.is_file():
             raise RuntimeError("Install the Inno Setup compiler in tools/inno before building the release.")
