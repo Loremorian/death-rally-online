@@ -38,7 +38,7 @@
 
 ## Как играть
 
-Установите клиент для Windows и запустите `DreeClient.exe`. Игровые файлы уже входят в установщик. Для переносной ZIP-версии понадобятся файлы установленной Death Rally (Classic) для Windows. Войдите на публичный сервер или укажите адрес своего сервера. [Скачать](https://github.com/Loremorian/death-rally-online/releases) · [Установка и управление](docs/QUICKSTART.md) · [Оригинальная игра](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
+Установите клиент для Windows или распакуйте переносной ZIP, затем запустите `DreeClient.exe`. Игровые файлы входят в оба варианта. Войдите на публичный сервер или укажите адрес своего сервера. [Скачать](https://github.com/Loremorian/death-rally-online/releases) · [Установка и управление](docs/QUICKSTART.md) · [Оригинальная игра](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
 
 ## Сборка и разработка
 

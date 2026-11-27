@@ -36,7 +36,7 @@ Join the [community discussions](https://github.com/Loremorian/death-rally-onlin
 
 ## Play
 
-Install the Windows client and launch `DreeClient.exe`. The installer includes the game files. The portable ZIP uses files from an installed Windows edition of Death Rally (Classic). Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
+Install the Windows client or extract the portable ZIP, then launch `DreeClient.exe`. Both downloads include the game files. Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
 
 ## Build and fork
 

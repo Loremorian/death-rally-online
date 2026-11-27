@@ -38,6 +38,7 @@ def guides(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portable", type=Path, help="Fresh output from build_portable.py")
+    parser.add_argument("--client-only", action="store_true", help="Rebuild only the portable client and release checksums")
     args = parser.parse_args()
     portable = args.portable.resolve() if args.portable else build_portable()
     target = ROOT / f"build/public-v{VERSION}"
@@ -60,9 +61,7 @@ def main():
                         "--specpath",str(stage),"--name","PrepareClient",str(ROOT/"scripts/prepare_public_client.py")],check=True)
         for extra in client.glob("*.lib"):
             extra.unlink()
-        archive(stage/f"{PREFIX}-Windows-Client.zip",client)
-        # The installer contains a complete, ready-to-run game. The portable
-        # archive above retains the separate preparation workflow.
+        # Both the installer and portable archive contain the same game files.
         for name, expected in filenames.items():
             source = private / name
             if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
@@ -78,6 +77,37 @@ def main():
         shutil.copyfile(ROOT / "Drally-OfWin/DR.ICO", client / "DR.ICO")
         shutil.copyfile(ROOT / "Drally-OfWin/license.txt", client / "licenses/Death-Rally-EULA.txt")
         write_menu_art(client, client / "previews")
+        portable_archive = stage / f"{PREFIX}-Windows-Client.zip"
+        archive(portable_archive, client)
+        with ZipFile(portable_archive) as bundle:
+            if bundle.testzip() is not None:
+                raise ValueError("Portable client archive is damaged")
+            for entry in bundle.infolist():
+                name = Path(entry.filename)
+                if name.name.lower() in {"identity.pem", "server.log", "client.ini", "game.log", "dr.cfg"} or name.suffix.lower() in {".sqlite", ".sqlite3", ".db", ".key", ".pem"}:
+                    raise ValueError(f"Private or runtime file in client archive: {entry.filename}")
+            for name, expected in filenames.items():
+                if hashlib.sha256(bundle.read("Client/" + name)).hexdigest() != expected:
+                    raise ValueError(f"Incorrect packaged game file: {name}")
+        if args.client_only:
+            checksums = target / "SHA256SUMS.txt"
+            entries = {}
+            for line in checksums.read_text(encoding="ascii").splitlines():
+                digest, name = line.split("  ", 1)
+                existing = target / name
+                if hashlib.sha256(existing.read_bytes()).hexdigest() != digest:
+                    raise ValueError(f"Existing release checksum mismatch: {name}")
+                entries[name] = digest
+            entries[portable_archive.name] = hashlib.sha256(portable_archive.read_bytes()).hexdigest()
+            upload = target / (".upload-" + uuid4().hex)
+            try:
+                shutil.copyfile(portable_archive, upload)
+                upload.replace(target / portable_archive.name)
+            finally:
+                upload.unlink(missing_ok=True)
+            checksums.write_text("".join(f"{entries[name]}  {name}\n" for name in sorted(entries)), encoding="ascii")
+            print(target / portable_archive.name)
+            return
         compiler = ROOT/"tools/inno/ISCC.exe"
         if not compiler.is_file():
             raise RuntimeError("Install the Inno Setup compiler in tools/inno before building the release.")
@@ -103,7 +133,10 @@ def main():
                     for name in out.namelist():
                         entry=Path(name)
                         assert entry.name.lower() not in {"identity.pem","server.log","client.ini","game.log","dr.cfg"}
-                        assert entry.suffix.lower() not in {".bpa",".haf",".sqlite",".sqlite3",".db",".key"}
+                        forbidden = {".sqlite",".sqlite3",".db",".key"}
+                        if path != portable_archive:
+                            forbidden.update({".bpa",".haf"})
+                        assert entry.suffix.lower() not in forbidden
             sums.append(hashlib.sha256(path.read_bytes()).hexdigest()+"  "+path.name)
             # Copy into the public directory before renaming. Files moved
             # directly from a private Windows temp directory retain its ACL.
