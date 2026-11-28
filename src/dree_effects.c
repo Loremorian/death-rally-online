@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sfx/sound.h"
+#include "sfx/soundEffects.h"
 #include "diagnostics.h"
 
 enum { VOICES = 14, FIRST_CHANNEL = 48, MAX_INSTRUMENTS = 128 };
@@ -91,9 +92,15 @@ void drmp_sfx_open(const void *data, int size, const char *name) {
     for (int i = 0; i < VOICES; ++i) FSOUND_SetReserved(FIRST_CHANNEL+i, TRUE);
 }
 
+static int original_pickup_effect(const Effect *effect) {
+    return race_bank && (effect==effects+GEN_EFE_MINE || effect==effects+GEN_EFE_SIENI);
+}
+
 static void volume(int i) {
     const Voice *v = &voices[i];
-    if (v->effect)
+    if (original_pickup_effect(v->effect))
+        FSOUND_SetVolume(FIRST_CHANNEL+i, master*(v->volume>>10)/64);
+    else if (v->effect)
         FSOUND_SetVolume(FIRST_CHANNEL+i, (int)((int64_t)master*v->volume*v->effect->volume/(65536*64)));
 }
 
@@ -110,7 +117,8 @@ int drmp_sfx_adjust(int channel, int loudness, int pitch) {
     volume(i);
     const Effect *effect = voices[i].effect;
     int hz;
-    if ((race_bank && channel == 1 && effect >= effects + 25 && effect <= effects + 30) ||
+    if (original_pickup_effect(effect) ||
+        (race_bank && channel == 1 && effect >= effects + 25 && effect <= effects + 30) ||
         (menu_bank && (effect == effects+28 || effect == effects+31 || effect == effects+4))) {
         /* Windows dr.exe 0x43EBD0 quantizes the XM period, then 0x43E8C0
            converts it to Hz. Six semitones per pitch unit is exponential. */
@@ -151,6 +159,18 @@ int drmp_sfx_stop(int channel) {
 extern RaceParticipantIngame raceParticipantIngame[4];
 extern int numberOfParticipants_508D24, drmp_humans;
 int drmp_listener(void);
+
+void drmp_pickup_sound(int driver) {
+    int listener=drmp_listener();
+    if (driver==listener) {
+        loadMenuSoundEffect(4,GEN_EFE_MINE,0,0x9000,0x21000);
+    } else {
+        int dx=(int)(raceParticipantIngame[driver].absolutePositionX_4A7DB4 - raceParticipantIngame[listener].absolutePositionX_4A7DB4);
+        int dy=(int)(raceParticipantIngame[driver].absolutePositionY_4A7DB8 - raceParticipantIngame[listener].absolutePositionY_4A7DB8);
+        int level=0x9000-75*(int)sqrt((double)dx*dx+(double)dy*dy);
+        if(level>0x1000) loadMenuSoundEffect(10,GEN_EFE_MINE,0,level,0x21000);
+    }
+}
 
 static int distance_volume(int car, int listener, int start, int falloff) {
     double dx = raceParticipantIngame[car].absolutePositionX_4A7DB4 - raceParticipantIngame[listener].absolutePositionX_4A7DB4;

@@ -275,6 +275,97 @@ def patch_pickups_and_dashboard():
                 rest.replace("userRaceOrder_4A9EA8",driver),marker)
 
 
+def patch_wide_camera():
+    file = "dr.c"
+    replace(file, "void drmp_camera_begin(void);",
+            "extern int drmp_view_width;\nvoid drmp_camera_begin(void);", "extern int drmp_view_width;")
+    replace(file, """      copyBuffer2Screen(
+        (void *)(dword_464F14 + leftMenuInRaceWidth_456AA0 + v84 + 96),
+        (char *)circuitMatrixHxW_5034F8 + (circuitImageOffsetX_456ABC + v83 * circuitImageOffsetY_456AC0 + dword_4A7A38),
+        (raceEffectiveWidth_445010 >> 2) + 1);""", """      void *track_dest = (void *)(dword_464F14 + leftMenuInRaceWidth_456AA0 + v84 + 96);
+      const char *track_src = (char *)circuitMatrixHxW_5034F8 +
+          circuitImageOffsetX_456ABC + v83 * circuitImageOffsetY_456AC0 + dword_4A7A38;
+      if (drmp_view_width == 320)
+          copyBuffer2Screen(track_dest, track_src, (raceEffectiveWidth_445010 >> 2) + 1);
+      else
+          memcpy(track_dest, track_src, raceEffectiveWidth_445010);""", "void *track_dest =")
+    replace(file, "if ( raceEffectiveWidth_445010 == 320 )\n      drawSmall",
+            "if ( raceEffectiveWidth_445010 == drmp_view_width )\n      drawSmall", "if ( raceEffectiveWidth_445010 == drmp_view_width )")
+    # These limits are used by drawing only. Camera dimensions never enter physics.
+    for old, new in (
+        ("v20 < 360 && v18", "v20 < drmp_view_width + 40 && v18"),
+        ("v36 < 340 )", "v36 < drmp_view_width + 20 )"),
+        ("v39 < 328 )", "v39 < drmp_view_width + 8 )"),
+        *((f"{x} + {margin} < 320 &&", f"{x} + {margin} < drmp_view_width &&")
+          for x, margin in (("v2",8),("v19",8),("v36",8),("x",4),("v8",16),("v4",8))),
+    ):
+        replace(file, old, new, new, count=2 if old.startswith("v2 + 8") else 1)
+    for file, old, new in (
+        ("race/powerup.c", "v2 < 320 && v3 >= 0", "v2 < drmp_view_width && v3 >= 0"),
+        ("race/pedestrian.c", "posXTemp < circuitImageOffsetX_456ABC + 320",
+         "posXTemp < circuitImageOffsetX_456ABC + drmp_view_width"),
+        ("race/3dSystem.c", "a1 + w > 320 ? 320 : a1 + w", "a1 + w > drmp_view_width ? drmp_view_width : a1 + w"),
+        ("race/lightSystem.c", "if ((signed int)v30 > 512)", "if ((signed int)v30 > (drmp_view_width == 320 ? 512 : drmp_view_width))"),
+    ):
+        path = SOURCE / file
+        if b"extern int drmp_view_width;" not in path.read_bytes():
+            eol = b"\r\n" if b"\r\n" in path.read_bytes() else b"\n"
+            path.write_bytes(b"extern int drmp_view_width;" + eol + path.read_bytes())
+        replace(file, old, new, new)
+    for file, condition, old_result, wide_result in (
+        ("race/3dSystem.c", "if ((signed int)v27 > 512)", "LODWORD(v27) = 512;", "LODWORD(v27)"),
+        ("race/3dSystem.c", "if ((signed int)v23 > 512)", "LODWORD(v23) = 512;", "LODWORD(v23)"),
+        ("race/lightSystem.c", "if ((signed int)v30 > (drmp_view_width == 320 ? 512 : drmp_view_width))", "v31 = 512;", "v31"),
+        ("race/lightSystem.c", "if ((signed int)v23 > 512)", "v25 = 512;", "v25"),
+    ):
+        path = SOURCE / file
+        source = path.read_text(encoding="latin1")
+        marker = f"{wide_result} = drmp_view_width == 320 ? 512 : drmp_view_width;"
+        if marker in source:
+            continue
+        start = source.index(condition)
+        stop = source.index(old_result, start) + len(old_result)
+        replace(file, source[start:stop],
+                source[start:stop].replace("> 512", "> (drmp_view_width == 320 ? 512 : drmp_view_width)")
+                                  .replace(old_result, marker), marker)
+
+
+def patch_pickup_sound():
+    file = "race/powerup.c"
+    source = (SOURCE / file).read_text(encoding="latin1")
+    if "drmp_pickup_sound(v0);" in source:
+        return
+    start = source.index("char getRacePowerUps_410B90()")
+    end = source.index("//----- (004", start)
+    old = source[start:end]
+    scope = old.index("                        if (v0 == userRaceOrder_4A9EA8)")
+    body = old.index("                                v11 = 0;", scope)
+    finish = old.index("                                goto LABEL_35;", body) + len("                                goto LABEL_35;")
+    rest = old.index("                        goto LABEL_18;", finish) + len("                        goto LABEL_18;")
+    body_lines = "\n".join(line[8:] if line.startswith(" "*8) else line
+                           for line in old[body:finish].splitlines())
+    new = old[:scope] + "                        drmp_pickup_sound(v0);\n" + body_lines + old[rest:]
+    new = re.sub(r"^    [^\n]+\bv(?:8|9|10|30|31|32); [^\n]*\n", "", new, flags=re.MULTILINE)
+    replace(file, old, "extern void drmp_pickup_sound(int);\n\n" + new, "drmp_pickup_sound(v0);")
+
+
+def patch_enhanced_graphics():
+    replace("dr.c", "void drmp_begin_headlights(void);",
+            "void drmp_begin_headlights(void);\nvoid drmp_finish_headlights(void);\nvoid drmp_finish_shadows(void);",
+            "void drmp_finish_headlights(void);")
+    replace("dr.c", "v27 = raceParticipantIngame[v1].participantBpkOffser_4A7D10;",
+            "drmp_finish_headlights();\n  v27 = raceParticipantIngame[v1].participantBpkOffser_4A7D10;",
+            "drmp_finish_headlights();")
+    replace("dr.c", "      drawShadows_40D7B0();",
+            "      drawShadows_40D7B0();\n    drmp_finish_shadows();", "drmp_finish_shadows();")
+    replace("race/lightSystem.c", "extern int trxLITTab_4A9EE0[257];",
+            "extern int trxLITTab_4A9EE0[257];\nextern int drmp_enhanced_graphics;",
+            "extern int drmp_enhanced_graphics;")
+    replace("race/lightSystem.c", "    if (a7 == (int)trxLITTab_4A9EE0)",
+            "    if (a7 == (int)trxLITTab_4A9EE0 || (drmp_enhanced_graphics && a7 == (int)trxVARJOTab_466F00))",
+            "drmp_enhanced_graphics && a7")
+
+
 def main():
     replace("race/powerup.c","v0 = Val;", "v0 = drmp_pickup_value ? drmp_pickup_value : Val;", "v0 = drmp_pickup_value",count=2)
     replace("race/powerup.c","Powerup powerups[16];","extern int drmp_pickup_value;\nPowerup powerups[16];","extern int drmp_pickup_value;")
@@ -417,6 +508,9 @@ def main():
     replace("dr.c", 'void   startRace(int a1, int a2);',
             'int drmp_dree_frame(void);\nvoid   startRace(int a1, int a2);', "int drmp_dree_frame(void);")
     replace("dr.c", "int drmp_dree_frame(void);", "extern int drmp_quickrace_active;\nint drmp_dree_frame(void);", "extern int drmp_quickrace_active;")
+    patch_wide_camera()
+    patch_pickup_sound()
+    patch_enhanced_graphics()
 
 
 if __name__ == "__main__":

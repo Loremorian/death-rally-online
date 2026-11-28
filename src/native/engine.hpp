@@ -1,4 +1,6 @@
 #pragma once
+#include "../race_frame.h"
+#include "race_filter.hpp"
 #include "common.hpp"
 #include <functional>
 #include <set>
@@ -167,8 +169,12 @@ struct SharedRace {
     RGBQUAD palette[256];
     BYTE pixels[64000];
     int32_t damage[4], cash_units[4], progress[4];
+    BYTE widePixels[DRMP_WIDE_WIDTH*DRMP_FRAME_HEIGHT];
+    DrmpPostFx postFx[DRMP_WIDE_WIDTH*DRMP_FRAME_HEIGHT];
 };
-static_assert(sizeof(Snapshot) == 120 && offsetof(SharedRace, pixels) == 2668);
+static_assert(sizeof(Snapshot) == 120 && offsetof(SharedRace, pixels) == 2668 &&
+              offsetof(SharedRace, widePixels) == 66716 &&
+              offsetof(SharedRace, postFx) == 152116 && sizeof(DrmpPostFx)==8);
 inline LONG shared_read(LONG &word) { return InterlockedCompareExchange(&word, 0, 0); }
 class Engine {
     fs::path scratch;
@@ -200,25 +206,69 @@ public:
     };
     struct Frame {
         Bitmap bitmap;
-        BYTE pixels[64000];
+        BYTE pixels[DRMP_WIDE_WIDTH*DRMP_FRAME_HEIGHT];
+        std::vector<uint32_t> softened;
     };
 private:
     Frame frames[3]{};
     using Clock=std::chrono::steady_clock;
     Clock::time_point received{}, soloEpoch{};
-    std::array<DWORD,64000> blended{};
+    std::array<uint32_t,DRMP_WIDE_WIDTH*DRMP_FRAME_HEIGHT> blended{};
+    bool wideView=false, enhancedGraphics=false;
+    std::vector<DrmpPostFx> postFx;
+    std::vector<uint32_t> filtered;
     int lastBlend=-1;
     bool consecutive=false;
     int visibleFrame = 0, previousFrame = 1;
+
+    void soften(Frame &frame) {
+        auto color=[&](int i) {
+            auto p=frame.bitmap.palette[i];
+            return (uint32_t(p.rgbRed)<<16)|(uint32_t(p.rgbGreen)<<8)|p.rgbBlue;
+        };
+        for(size_t i=0;i<postFx.size();++i) {
+            auto index=frame.pixels[i];
+            auto &fx=postFx[i];
+            bool shade=fx.shadow.coverage && fx.shadow.index==index;
+            auto beneath=shade?fx.shadow.source:index;
+            auto value=color(beneath);
+            if(fx.light.coverage && fx.light.index==beneath)
+                value=race_filter::mix(color(fx.light.source),color(fx.light.target),fx.light.coverage);
+            if(shade)
+                value=race_filter::mix(value,color(fx.shadow.target),fx.shadow.coverage);
+            frame.softened[i]=value;
+        }
+    }
+
 public:
-    const DWORD *displayPixels() {
+    bool widescreen() const { return wideView; }
+    int frameWidth() const { return wideView?DRMP_WIDE_WIDTH:DRMP_CLASSIC_WIDTH; }
+    int displayScale() const { return enhancedGraphics?2:1; }
+    const uint32_t *displayPixels() {
         // Mix palette colours, never palette indices. Sample one physics tick behind.
         double elapsed=std::chrono::duration<double>(Clock::now()-received).count();
         int weight=consecutive?std::clamp(int(elapsed*70*256),0,256):256;
-        if(weight==lastBlend) return blended.data();
+        if(weight==lastBlend) return enhancedGraphics?filtered.data():blended.data();
         lastBlend=weight;
         const auto &a=frames[previousFrame], &b=frames[visibleFrame];
-        for(size_t i=0;i<blended.size();++i) {
+        const int size=frameWidth()*DRMP_FRAME_HEIGHT;
+        if(enhancedGraphics) {
+            constexpr int hud=64;
+            for(int y=0;y<DRMP_FRAME_HEIGHT;++y) {
+                const int begin=y*frameWidth();
+                for(int x=0;x<frameWidth();++x) {
+                    int i=begin+x;
+                    auto from=a.softened[i], to=b.softened[i];
+                    if(x>=hud && weight>0 && weight<256 && race_filter::difference(from,to)>84)
+                        blended[i]=weight<128?from:to; // Avoid double outlines on fast-moving sprites.
+                    else
+                        blended[i]=race_filter::mix(from,to,weight);
+                }
+            }
+            race_filter::scale_world(blended.data(),filtered.data(),frameWidth(),DRMP_FRAME_HEIGHT,hud);
+            return filtered.data();
+        }
+        for(int i=0;i<size;++i) {
             auto x=a.bitmap.palette[a.pixels[i]], y=b.bitmap.palette[b.pixels[i]];
             auto mix=[weight](int p,int q){return (p*(256-weight)+q*weight)>>8;};
             blended[i]=(mix(x.rgbRed,y.rgbRed)<<16)|(mix(x.rgbGreen,y.rgbGreen)<<8)|mix(x.rgbBlue,y.rgbBlue);
@@ -249,7 +299,15 @@ public:
             fs::remove_all(scratch, ec);
         }
     }
-    void start(const fs::path &runtime, const J &match, const string &player) {
+    void start(const fs::path &runtime, const J &match, const string &player, bool panoramic=false, bool enhanced=false) {
+        wideView=panoramic;
+        enhancedGraphics=enhanced;
+        if(enhanced) {
+            const size_t pixels=frameWidth()*DRMP_FRAME_HEIGHT;
+            postFx.resize(pixels);
+            filtered.resize(pixels*4);
+            for(auto &frame:frames) frame.softened.resize(pixels);
+        }
         id = match["id"].string_value();
         const auto &slots = match["slots"].array_items();
         auto args = engine_args(match["settings"], slots);
@@ -273,10 +331,12 @@ public:
         for (auto name : {L"mods", L"lang"})
             fs::copy(runtime / name, scratch / name, fs::copy_options::recursive);
         wstring key = wstring(L"Local\\DRMP-") + token;
-        mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(SharedRace),
+        const DWORD mapSize=enhancedGraphics?sizeof(SharedRace):
+            wideView?offsetof(SharedRace,postFx):offsetof(SharedRace,widePixels);
+        mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, mapSize,
                                      key.c_str());
         require(mapping, "Не удалось выделить память заезда.");
-        mem = (SharedRace *)MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedRace));
+        mem = (SharedRace *)MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, mapSize);
         require(mem, "Нет памяти для камеры.");
         Environment env{{L"DRMP_MAPPING", key},
                         {L"SDL_VIDEODRIVER", L"dummy"},
@@ -295,7 +355,8 @@ public:
         playerSlot = slot;
         env[L"DRMP_HUMANS"] = std::to_wstring(humans);
         env[L"DRMP_SLOT"] = std::to_wstring(slot);
-        for (auto &frame : frames) frame.bitmap.header = {sizeof(BITMAPINFOHEADER), 320, -200, 1, 8, BI_RGB, 64000, 0, 0, 256, 0};
+        env[L"DRMP_WIDESCREEN"] = wideView?L"1":L"0";
+        env[L"DRMP_ENHANCED_GRAPHICS"] = enhancedGraphics?L"1":L"0";
         process.launch(runtime / L"DreeRally.exe", scratch, L"-window -gl " + args, env);
     }
     void input(const J &packet) {
@@ -342,8 +403,10 @@ public:
                 int next = 3 - visibleFrame - previousFrame;
                 auto &frame = frames[next];
                 memcpy(frame.bitmap.palette, mem->palette, sizeof frame.bitmap.palette);
-                memcpy(frame.pixels, mem->pixels, sizeof frame.pixels);
+                memcpy(frame.pixels, wideView?mem->widePixels:mem->pixels, frameWidth()*DRMP_FRAME_HEIGHT);
+                if(enhancedGraphics) memcpy(postFx.data(),mem->postFx,postFx.size()*sizeof(DrmpPostFx));
                 if (shared_read(mem->sequence) == sequence) {
+                    if(enhancedGraphics) soften(frame);
                     consecutive=shown>0 && s.tick==shown+1;
                     received=Clock::now();
                     lastBlend=-1;

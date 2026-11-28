@@ -1,11 +1,14 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdint.h>
+#include <stddef.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "raceParticipant.h"
 #include "race/powerup.h"
 #include "sfx/sound.h"
+#include "race_frame.h"
 
 #define HISTORY 256
 #define CHECK_INTERVAL 70
@@ -28,14 +31,22 @@ typedef struct {
     uint32_t palette[256];
     unsigned char pixels[320*200];
     int32_t damage[4], cash_units[4], progress[4];
+    unsigned char wide_pixels[DRMP_FRAME_HEIGHT*DRMP_WIDE_WIDTH];
+    DrmpPostFx post_fx[DRMP_FRAME_HEIGHT*DRMP_WIDE_WIDTH];
 } RaceMemory;
 
 extern RaceParticipantIngame raceParticipantIngame[4];
 extern int palette[256], screenPtr, userRaceOrder_4A9EA8, framesAfterEndRaceOrCrash_4AA508;
 extern int dword_503500, dword_4A9EA4;
 extern int deployedMines_464F60, circuitVaiZones_4A685C;
+extern int dword_464F14, raceEffectiveWidth_445010, raceEffectiveHalfWidth_445014;
+extern int leftMenuInRaceWidth_456AA0;
 static RaceMemory *memory;
 static int slot;
+static int widescreen, classic_width, classic_half_width;
+int drmp_view_width = DRMP_CLASSIC_WIDTH;
+int drmp_enhanced_graphics;
+extern DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
 static unsigned seed;
 static HANDLE parent;
 static unsigned char keys[4];
@@ -61,7 +72,13 @@ void drmp_net_open(void) {
     parent = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atoi(getenv("DRMP_PARENT")));
     HANDLE handle = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name);
     if (!handle || !parent) exit(3);
-    memory = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(RaceMemory));
+    const char *wide = getenv("DRMP_WIDESCREEN");
+    widescreen = wide && !strcmp(wide, "1");
+    const char *enhanced = getenv("DRMP_ENHANCED_GRAPHICS");
+    drmp_enhanced_graphics = enhanced && !strcmp(enhanced,"1");
+    size_t view_size = drmp_enhanced_graphics ? sizeof(RaceMemory) :
+        widescreen ? offsetof(RaceMemory,post_fx) : offsetof(RaceMemory,wide_pixels);
+    memory = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, view_size);
     CloseHandle(handle);
     if (!memory) exit(3);
     if (timeBeginPeriod(1) == TIMERR_NOERROR) atexit(release_tick_timer);
@@ -109,12 +126,58 @@ void drmp_input(int index) {
 
 void drmp_camera_begin(void) {
     if (memory) userRaceOrder_4A9EA8 = slot;
+    if (widescreen) {
+        classic_width = raceEffectiveWidth_445010;
+        classic_half_width = raceEffectiveHalfWidth_445014;
+        drmp_view_width = DRMP_WIDE_WIDTH;
+        raceEffectiveWidth_445010 = DRMP_WIDE_WIDTH - leftMenuInRaceWidth_456AA0;
+        raceEffectiveHalfWidth_445014 = raceEffectiveWidth_445010 / 2;
+        /* Reclaim 32 pixels from the original 96-pixel left pad. This keeps
+           the visible 427-pixel row, plus its right pad, within stride 512. */
+        dword_464F14 -= 32;
+    }
 }
 
 static uint32_t hash_bytes(uint32_t hash, const void *value, size_t length) {
     const unsigned char *bytes = value;
     while (length--) hash = (hash ^ *bytes++) * 16777619u;
     return hash;
+}
+
+static int clamp_pixel(int value, int first, int last) {
+    return value<first ? first : value>last ? last : value;
+}
+
+static void capture_wide_frame(void) {
+    const unsigned char *source = (const unsigned char *)(uintptr_t)dword_464F14 + 96;
+    const int hud = leftMenuInRaceWidth_456AA0;
+    /* The network race times the effect on each car. The old global flag
+       belongs to Dree's transition effect and stays clear on this path. */
+    const int warped = raceParticipantIngame[slot].mushroomPendingTime_4A8050 > 0;
+    int vertical[DRMP_WIDE_WIDTH];
+    const double phase = drmp_clock*0.12;
+    if (warped)
+        for (int x=hud; x<DRMP_WIDE_WIDTH; ++x)
+            vertical[x]=(int)(6.0*sin(x*0.074-phase));
+    for (int y=0; y<DRMP_FRAME_HEIGHT; ++y) {
+        const unsigned char *row = source + 512*y;
+        unsigned char *out = memory->wide_pixels + DRMP_WIDE_WIDTH*y;
+        if (!warped) {
+            memcpy(out,row,DRMP_WIDE_WIDTH);
+        } else {
+            int horizontal=(int)(9.0*sin(y*0.083+phase));
+            memcpy(out,row,hud);
+            for (int x=hud; x<DRMP_WIDE_WIDTH; ++x) {
+                int sx=clamp_pixel(x+horizontal,hud,DRMP_WIDE_WIDTH-1);
+                int sy=clamp_pixel(y+vertical[x],0,DRMP_FRAME_HEIGHT-1);
+                out[x]=source[512*sy+sx];
+            }
+        }
+    }
+    dword_464F14 += 32;
+    raceEffectiveWidth_445010 = classic_width;
+    raceEffectiveHalfWidth_445014 = classic_half_width;
+    drmp_view_width = DRMP_CLASSIC_WIDTH;
 }
 
 void drmp_camera_end(void) {
@@ -158,6 +221,18 @@ void drmp_camera_end(void) {
         memory->checks[(drmp_clock / CHECK_INTERVAL) % 4] = *state;
     memcpy(memory->palette, palette, sizeof(memory->palette));
     memcpy(memory->pixels, (const void *)screenPtr, sizeof(memory->pixels));
+    if (drmp_enhanced_graphics) {
+        /* The mushroom warps the indexed image after the light pass. Keep
+           that effect intact rather than applying unwarped edge data. */
+        const int width=drmp_view_width;
+        if (raceParticipantIngame[slot].mushroomPendingTime_4A8050 > 0) {
+            memset(memory->post_fx,0,sizeof(DrmpPostFx)*width*DRMP_FRAME_HEIGHT);
+        } else {
+            for (int y=0; y<DRMP_FRAME_HEIGHT; ++y)
+                memcpy(memory->post_fx+y*width,drmp_post_fx[y],sizeof(DrmpPostFx)*width);
+        }
+    }
+    if (widescreen) capture_wide_frame();
     InterlockedIncrement(&memory->sequence);
     InterlockedExchange(&memory->completed, drmp_clock);
     if (framesAfterEndRaceOrCrash_4AA508 > 300)

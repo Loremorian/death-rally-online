@@ -155,16 +155,20 @@ class RaceView {
             int saved = SaveDC(dc);
             RECT r;
             GetClientRect(h, &r);
-            int unit = std::min(r.right / 4, r.bottom / 3), x = (r.right - unit * 4) / 2,
-                y = (r.bottom - unit * 3) / 2;
+            const int unit=std::min(r.right/4,r.bottom/3);
+            const int height=self->engine.widescreen()?std::min(int(r.bottom),MulDiv(r.right,9,16)):unit*3;
+            const int width=self->engine.widescreen()?std::min(int(r.right),MulDiv(height,16,9)):unit*4;
+            const int x=(r.right-width)/2, y=(r.bottom-height)/2;
             if (self->engine.shown) {
                 SetStretchBltMode(dc, COLORONCOLOR);
                 BITMAPINFO info{};
-                info.bmiHeader={sizeof(BITMAPINFOHEADER),320,-200,1,32,BI_RGB};
-                StretchDIBits(dc,x,y,unit*4,unit*3,0,0,320,200,self->engine.displayPixels(),
+                int sourceWidth=self->engine.frameWidth()*self->engine.displayScale();
+                int sourceHeight=DRMP_FRAME_HEIGHT*self->engine.displayScale();
+                info.bmiHeader={sizeof(BITMAPINFOHEADER),sourceWidth,-sourceHeight,1,32,BI_RGB};
+                StretchDIBits(dc,x,y,width,height,0,0,sourceWidth,sourceHeight,self->engine.displayPixels(),
                               &info,DIB_RGB_COLORS,SRCCOPY);
                 if(msg==WM_PAINT) self->countPaint();
-                ExcludeClipRect(dc, x, y, x + unit * 4, y + unit * 3);
+                ExcludeClipRect(dc, x, y, x + width, y + height);
             }
             FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH));
             if (!self->engine.shown) {
@@ -179,7 +183,7 @@ class RaceView {
             return 0;
         }
         case WM_GETMINMAXINFO: {
-            RECT r{0, 0, 320, 240};
+            RECT r{0, 0, self->engine.widescreen()?427:320, 240};
             AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
             ((MINMAXINFO *)l)->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
             return 0;
@@ -191,16 +195,19 @@ class RaceView {
             AdjustWindowRect(&border, WS_OVERLAPPEDWINDOW, FALSE);
             auto &r = *(RECT *)l;
             int bw = border.right - border.left, bh = border.bottom - border.top;
-            int unit = std::max(80L, (w == WMSZ_TOP || w == WMSZ_BOTTOM) ? (r.bottom - r.top - bh + 1) / 3
-                                                                         : (r.right - r.left - bw + 2) / 4);
+            const bool vertical=w==WMSZ_TOP || w==WMSZ_BOTTOM;
+            const int unit=std::max(80L,vertical?(r.bottom-r.top-bh+1)/3:(r.right-r.left-bw+2)/4);
+            const int height=self->engine.widescreen()?
+                std::max(240,vertical?int(r.bottom-r.top-bh):MulDiv(r.right-r.left-bw,9,16)):unit*3;
+            const int width=self->engine.widescreen()?MulDiv(height,16,9):unit*4;
             if (w == WMSZ_LEFT || w == WMSZ_TOPLEFT || w == WMSZ_BOTTOMLEFT)
-                r.left = r.right - unit * 4 - bw;
+                r.left = r.right - width - bw;
             else
-                r.right = r.left + unit * 4 + bw;
+                r.right = r.left + width + bw;
             if (w == WMSZ_TOP || w == WMSZ_TOPLEFT || w == WMSZ_TOPRIGHT)
-                r.top = r.bottom - unit * 3 - bh;
+                r.top = r.bottom - height - bh;
             else
-                r.bottom = r.top + unit * 3 + bh;
+                r.bottom = r.top + height + bh;
             return TRUE;
         }
         case WM_CLOSE:
@@ -348,7 +355,7 @@ public:
         wc.hIcon = rallyIcon(false);
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         RegisterClassW(&wc);
-        RECT r{0, 0, 640, 480};
+        RECT r{0, 0, engine.widescreen()?854:640, 480};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
         require(CreateWindowW(wc.lpszClassName, title.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                               CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance,
@@ -357,7 +364,13 @@ public:
         setRallyIcons(hwnd);
         bool f = false;
         ShowWindow(hwnd, SW_SHOW);
-        restore_pos(hwnd, L"race", &f);
+        restore_pos(hwnd, engine.widescreen()?L"race_wide":L"race", &f);
+        if(engine.widescreen() && pref(L"race_wide").empty()) {
+            std::wistringstream saved(pref(L"race"));
+            RECT old{};
+            int zoom=0, full=0;
+            if(saved>>old.left>>old.top>>old.right>>old.bottom>>zoom>>full) f=full!=0;
+        }
         if (f)
             toggle();
         SetForegroundWindow(hwnd);
@@ -368,7 +381,7 @@ public:
             race_input_focus(nullptr);
             race_cursor(hwnd,false);
             try {
-                store_pos(hwnd, L"race", full, full ? &normal : nullptr);
+                store_pos(hwnd,engine.widescreen()?L"race_wide":L"race",full,full?&normal:nullptr);
             } catch (...) {
             }
             DestroyWindow(hwnd);

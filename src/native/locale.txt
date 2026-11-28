@@ -265,3 +265,9 @@ Fun · вне зачёта|Fun · unranked|Fun · sin clasificar|Fun · 不计�
 Лидер обогнал на круг. Выплаты за заезд нет.|Lapped by the leader. No race payout.|El líder te dobló. Sin premio.|被领先者套圈，无比赛奖金。
 Шипы|Spikes|Pinchos|尖刺
 Продолжить|Continue|Continuar|继续
+Графика|Graphics|Gráficos|图形
+Поддержка экранов 16:9|16:9 widescreen|Pantalla panorámica 16:9|16:9 宽屏
+Широкий экран показывает больше трассы при прежнем размере приборов.|Widescreen shows more of the track at the same dashboard size.|La pantalla panorámica amplía la vista de la pista y conserva el tamaño del panel.|宽屏显示更多赛道，仪表板大小不变。
+Применяется со следующего заезда.|Applies from the next race.|Se aplica a partir de la próxima carrera.|从下一场比赛开始生效。
+Улучшенная графика|Enhanced graphics|Gráficos mejorados|增强画质
+Мягкие фары и тени, сглаженные края машин и трассы.|Softer headlights and shadows, smoother cars and track edges.|Faros y sombras más suaves, con bordes suavizados en coches y pistas.|车灯和阴影更柔和，车辆和赛道边缘更平滑。

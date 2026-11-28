@@ -54,7 +54,8 @@ enum Id {
     ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99, GarageAck=109,
     TrackFirst = 100,
     CarFirst = 120,
-    PaintFirst = 140
+    PaintFirst = 140,
+    GraphicsTab = 148, WideGraphics, EnhancedGraphics
 };
 constexpr UINT NetworkEvent = WM_APP + 1;
 constexpr DWORD lobbyStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
@@ -101,7 +102,7 @@ static wstring lower(wstring s) {
     return s;
 }
 class Client {
-    enum class Page { Race, Scores, Profile, Results, Portraits, Garage, Market, Newspaper, Stats, Fun };
+    enum class Page { Race, Scores, Profile, Results, Portraits, Garage, Market, Newspaper, Stats, Fun, Graphics };
     Page page = Page::Race;
     J profile, grid, rankings;
     string profileQuery;
@@ -158,6 +159,8 @@ class Client {
     int color = 0;
     int paletteIndex=0, garageCar=0, newsPage=0, selectedHeat=0, selectedSupply=-1;
     bool garageSelectActive=false, paintChosen=false, boardRequested=false;
+    bool useWidescreen=false;
+    bool useEnhancedGraphics=false;
     string copper;
     Picture tinted[6];
     const BYTE *bodyMask=nullptr;
@@ -250,6 +253,11 @@ class Client {
     }
     void init() {
         std::iota(rivalOrder.begin(), rivalOrder.end(), 0);
+        useWidescreen=pref(L"graphics_widescreen")==L"1";
+        useEnhancedGraphics=pref(L"graphics_enhanced")==L"1";
+        button(GraphicsTab,L"Графика");
+        button(WideGraphics,L"Поддержка экранов 16:9");
+        button(EnhancedGraphics,L"Улучшенная графика");
         art.load(runtime);
         marketArt.load(runtime);
         add(Presence, L"STATIC", L"Онлайн —     ·     Гоняет —", SS_CENTERIMAGE | SS_NOPREFIX);
@@ -454,6 +462,7 @@ class Client {
         noticePortraits.clear();
 
         place(Language, 377, 20, 110, 180);
+        place(GraphicsTab,492,19,115,32);
         place(Licenses, 875, 644, 137, 32);
         place(Presence, 211, 19, 165, 32);
         place(RegisteredCount, 211, 46, 240, 20);
@@ -504,7 +513,18 @@ class Client {
         }
         label(h(Login), language.tr(online() ? L"Отключиться" : connecting ? L"Подключение…" : L"Войти на сервер"));
         enable(Login, !connecting);
-        if (page == Page::Market) layoutMarket();
+        if (page==Page::Graphics) {
+            panels.push_back({276,72,736,557});
+            text(303,96,670,42,language.tr(L"Графика"),2);
+            place(WideGraphics,303,177,584,44);
+            label(h(WideGraphics),(useWidescreen?wstring(L"☑ "):wstring(L"☐ "))+language.tr(L"Поддержка экранов 16:9"));
+            text(303,251,665,62,language.tr(L"Широкий экран показывает больше трассы при прежнем размере приборов."),0,muted,DT_WORDBREAK);
+            place(EnhancedGraphics,303,335,584,44);
+            label(h(EnhancedGraphics),(useEnhancedGraphics?wstring(L"☑ "):wstring(L"☐ "))+language.tr(L"Улучшенная графика"));
+            text(303,401,665,62,language.tr(L"Мягкие фары и тени, сглаженные края машин и трассы."),0,muted,DT_WORDBREAK);
+            text(303,486,665,42,language.tr(L"Применяется со следующего заезда."),0,muted);
+        }
+        else if (page == Page::Market) layoutMarket();
         else if (page == Page::Garage) layoutGarage();
         else if(page==Page::Fun) {
             panels.push_back({276,72,736,557});
@@ -745,6 +765,7 @@ class Client {
         bool track = id >= TrackFirst && id < TrackFirst + 9, car = id >= CarFirst && id < CarFirst + 6,
              swatch = id >= PaintFirst && id < PaintFirst + 8;
         bool active = (track && id - TrackFirst + 1 == val("track")) || (car && id - CarFirst == displayedCar()) ||
+                      (id==GraphicsTab && page==Page::Graphics) ||
                       (id==GarageTab && page==Page::Garage) || (id==PaperTab && page==Page::Newspaper) ||
                       (id == Mines && val("mines")) || (id == Spikes && val("spikes")) ||
                       (swatch && id - PaintFirst == color) || (id == RaceTab && page == Page::Race) ||
@@ -999,7 +1020,7 @@ class Client {
         resultTrack=val("track");
         engine=std::make_unique<Engine>();
         Obj local{{"slots",slots},{"id","offline"},{"settings",raceSettings},{"seed",int(random()&INT_MAX)}};
-        engine->start(runtime,local,"");
+        engine->start(runtime,local,"",useWidescreen,useEnhancedGraphics);
         view=std::make_unique<RaceView>(*engine,L"DreeRally — "+wstring(tracks[resultTrack-1]),
             language.tr(L"Загрузка трассы…"),[this](int keys){offlineKeys=keys;},
             [this](){PostMessageW(main,WM_APP+4,0,0);});
@@ -1075,6 +1096,18 @@ class Client {
             id = Join;
         else if (code != BN_CLICKED)
             return;
+        if (id==GraphicsTab || id==WideGraphics || id==EnhancedGraphics) {
+            if(id==GraphicsTab) page=Page::Graphics;
+            else if(id==WideGraphics) {
+                useWidescreen=!useWidescreen;
+                pref(L"graphics_widescreen",useWidescreen?L"1":L"0");
+            } else {
+                useEnhancedGraphics=!useEnhancedGraphics;
+                pref(L"graphics_enhanced",useEnhancedGraphics?L"1":L"0");
+            }
+            layout();
+            return;
+        }
         if (id == RaceTab || id == ScoresTab || id == Continue) {
             if(id==Continue && page==Page::Results && receipt.is_object() && online()) {
                 openGarage(); layout(); return;
@@ -1345,7 +1378,7 @@ class Client {
             page = Page::Race;
             match = m["id"].string_value();
             engine = std::make_unique<Engine>();
-            engine->start(runtime, m, player);
+            engine->start(runtime,m,player,useWidescreen,useEnhancedGraphics);
             view = std::make_unique<RaceView>(
                 *engine,
                 L"DreeRally — " + caption(h(Nick)) + L" — " +

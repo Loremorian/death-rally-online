@@ -20,11 +20,13 @@ VISIBLE = SEQUENCE + 4
 IMAGE = VISIBLE + STATE.size
 IMAGE_END = IMAGE + 1024 + 320*200
 MAPPING_SIZE = IMAGE_END + 48
+WIDE_WIDTH = 427
+POST_FX = MAPPING_SIZE + WIDE_WIDTH*200
 WORD = struct.Struct("<I")
 
 
 class LocalRace:
-    def __init__(self, runtime, match, slot):
+    def __init__(self, runtime, match, slot, *, widescreen=False, enhanced_graphics=False):
         self.match = match
         self.accepted = self.shown = self.checked = 0
         self.loaded = self.finished = False
@@ -41,11 +43,14 @@ class LocalRace:
             for folder in ("lang", "mods"):
                 shutil.copytree(runtime / folder, directory / folder)
             key = "Local\\DRMP-" + secrets.token_hex(16)
-            self.memory = self.resources.enter_context(mmap.mmap(-1, MAPPING_SIZE, tagname=key))
+            size = POST_FX + WIDE_WIDTH*200*8 if enhanced_graphics else POST_FX if widescreen else MAPPING_SIZE
+            self.memory = self.resources.enter_context(mmap.mmap(-1, size, tagname=key))
             humans = [s for s in match["slots"] if s["kind"] == "human"]
             env = dict(os.environ, SDL_VIDEODRIVER="dummy",
                        DRMP_HUMANS=str(len(humans)), DRMP_SLOT=str(slot), DRMP_PARENT=str(os.getpid()),
-                       DRMP_SEED=str(match["seed"]), DRMP_MAPPING=key)
+                       DRMP_SEED=str(match["seed"]), DRMP_MAPPING=key,
+                       DRMP_WIDESCREEN="1" if widescreen else "0",
+                       DRMP_ENHANCED_GRAPHICS="1" if enhanced_graphics else "0")
             for i, human in enumerate(humans):
                 env[f"DRMP_NAME{i}"] = human["name"].encode("ascii", "replace").decode()[:11]
             cfg = match["settings"]

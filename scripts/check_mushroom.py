@@ -1,4 +1,5 @@
 """Pick up a real mushroom on a disposable Suburbia track and compare both cameras."""
+import argparse
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ from track_previews import menu_entries
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from drmp.local_race import LocalRace, IMAGE, IMAGE_END
+from drmp.local_race import LocalRace, IMAGE, IMAGE_END, MAPPING_SIZE, POST_FX, WIDE_WIDTH
 
 
 def fixture(runtime, directory, slot=1):
@@ -38,7 +39,7 @@ def fixture(runtime, directory, slot=1):
             shutil.copytree(asset,directory / asset.name)
 
 
-def step(game, tick):
+def step(game, tick, widescreen):
     while game.accepted < tick:
         n = game.accepted + 1
         game.input_tick(dict(tick=n,keys=[0, int(n>640), 0, 0]))
@@ -47,7 +48,9 @@ def step(game, tick):
         game.poll(lambda _:None,lambda *_:None)
         assert time.monotonic()<deadline, (game.shown,tick)
         time.sleep(.001)
-    return Image.frombytes("L",(320,200),game.memory[IMAGE+1024:IMAGE_END])
+    size=(WIDE_WIDTH,200) if widescreen else (320,200)
+    pixels=game.memory[MAPPING_SIZE:POST_FX] if widescreen else game.memory[IMAGE+1024:IMAGE_END]
+    return Image.frombytes("L",size,pixels)
 
 
 def changed_pixels(a,b,region):
@@ -55,35 +58,44 @@ def changed_pixels(a,b,region):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime",type=Path,default=ROOT/"Client")
+    parser.add_argument("--widescreen",action="store_true")
+    parser.add_argument("--enhanced",action="store_true")
+    parser.add_argument("--preview",action="store_true")
+    args=parser.parse_args()
+    width=WIDE_WIDTH if args.widescreen else 320
     config = dict(track=1,laps=4,car=0,engine=0,tire=0,armour=0)
     slots = [dict(kind="human",name=f"DRIVER{i}",color=i) for i in range(4)]
     match = dict(id="mushroom",seed=8192,settings=config,slots=slots)
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp, ExitStack() as cleanup:
         runtime = Path(tmp)/"fixture"
-        fixture(ROOT/"Client",runtime)
+        fixture(args.runtime,runtime)
         views=[]
         for forced in ("0","1"):
             # The control picks up an ordinary item from the same spawn, on the same seed.
             with patch.dict(os.environ,DREERALLY_FORCE_MUSHROOM=forced):
                 for slot in (0,1):
-                    game=LocalRace(runtime,match,slot)
+                    game=LocalRace(runtime,match,slot,widescreen=args.widescreen,enhanced_graphics=args.enhanced)
                     cleanup.callback(game.close)
                     views.append(game)
         warped=[]
         for tick in range(20,1281,20):
-            host,guest,host_pickup,guest_pickup=[step(g,tick) for g in views]
+            host,guest,host_pickup,guest_pickup=[step(g,tick,args.widescreen) for g in views]
             assert views[2].last["hash"]==views[3].last["hash"], ("desync",tick)
-            area=(64,0,320,200)
+            area=(64,0,width,200)
             assert changed_pixels(host,host_pickup,area)<2500, ("other camera distorted",tick)
             if changed_pixels(guest,guest_pickup,area)>8000:
                 warped.append(tick)
                 assert changed_pixels(guest,guest_pickup,(0,0,64,200))<1024, ("HUD distorted",tick)
-                if tick==560 and "--preview" in sys.argv:
-                    preview=Image.new("RGB",(640,200))
+                if args.widescreen and tick==560:
+                    assert changed_pixels(guest,guest_pickup,(320,0,width,200))>1200, "right side not affected"
+                if tick==560 and args.preview:
+                    preview=Image.new("RGB",(2*width,200))
                     for i,(frame,game) in enumerate(((guest,views[1]),(guest_pickup,views[3]))):
                         frame.putpalette(game.memory[IMAGE:IMAGE+1024],"BGRX")
-                        preview.paste(frame.convert("RGB"),(320*i,0))
-                    preview.resize((960,360),Image.Resampling.NEAREST).save(ROOT/"build/mushroom-comparison.png")
+                        preview.paste(frame.convert("RGB"),(width*i,0))
+                    preview.resize((3*width,360),Image.Resampling.NEAREST).save(ROOT/"build/mushroom-comparison.png")
         assert warped and warped==list(range(warped[0],warped[0]+560,20)), warped
         assert warped[0]>20 and warped[-1]<1280
         print(f"Second driver: 560 ticks of distortion starting around tick {warped[0]}. "

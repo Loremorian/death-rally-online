@@ -179,7 +179,7 @@ async def check_turbo_and_mine(hwnd,race):
         assert user.GetKeyboardLayout(user.GetWindowThreadProcessId(hwnd,None))==layout
 
 
-async def race(count, mixed, exe, screenshot=None, wan=False,fun=False):
+async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False):
     manifest = json.loads((exe.parent/"assets.json").read_text())
     hub = Service(countdown=.1,assets=manifest["sha256"])
     clients = []
@@ -197,6 +197,18 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False):
                 client = Client(Path(folder)/str(index),exe,public_port,hub.fingerprint if count>1 else None,index)
                 clients.append(client)
                 await client.open()
+                if graphics:
+                    client.click(148)
+                    assert client.caption(149).startswith("☐")
+                    assert client.caption(150).startswith("☐")
+                    if index == 1:
+                        client.click(149)
+                        client.click(150)
+                        assert client.caption(149).startswith("☑")
+                        assert client.caption(150).startswith("☑")
+                        prefs=client.ini.read_text("utf-16")
+                        assert "graphics_widescreen=1" in prefs and "graphics_enhanced=1" in prefs
+                    client.click(26)
                 rect = w.RECT()
                 user.GetClientRect(client.hwnd, c.byref(rect))
                 assert (rect.right, rect.bottom) == (900,600)
@@ -322,6 +334,26 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False):
             frame=capture(cameras[0])
             centre=frame.crop((frame.width//4, frame.height//4, frame.width*3//4, frame.height*3//4))
             assert len(centre.getcolors(1_000_000)) > 12, "empty race camera"
+            if graphics:
+                for index,camera in enumerate(cameras):
+                    size=w.RECT()
+                    user.GetClientRect(camera,c.byref(size))
+                    ax,ay=(4,3) if index==0 else (16,9)
+                    assert abs(size.right*ay-size.bottom*ax)<=ay,(size.right,size.bottom)
+                    capture(camera,ROOT/"build"/f"race-{ax}x{ay}.png")
+                camera=cameras[1]
+                style=user.GetWindowLongW(camera,-16)
+                user.SendMessageW(camera,0x104,13,1<<29)
+                assert user.GetWindowLongW(camera,-16)!=style
+                await asyncio.sleep(2)
+                full=capture(camera,ROOT/"build/race-wide-fullscreen.png")
+                print(f"Enhanced fullscreen: {paint_fps(camera)} paint FPS",flush=True)
+                if full.width*9==full.height*16:
+                    right=full.crop((full.width-64,100,full.width,full.height-100))
+                    assert len(right.getcolors(1_000_000)) > 12,"black bar at right in fullscreen"
+                user.SendMessageW(camera,0x104,13,1<<29)
+                assert user.GetWindowLongW(camera,-16)==style
+                print("PASS classic and enhanced cameras in one race, widescreen fullscreen and saved preferences.",flush=True)
             if count == 1:
                 style=user.GetWindowLongW(cameras[0],-16)
                 print("Network window paint FPS:",paint_fps(cameras[0]),flush=True)
@@ -643,6 +675,9 @@ if __name__=="__main__":
         sys.exit(0)
     if "--one" in sys.argv:
         asyncio.run(race(1,False,exe))
+        sys.exit(0)
+    if "--graphics" in sys.argv:
+        asyncio.run(race(2,False,exe,graphics=True))
         sys.exit(0)
     if "--career" in sys.argv:
         logging.basicConfig(filename=ROOT/"build/native-career-session.log",level=logging.INFO,filemode="w",encoding="utf-8")

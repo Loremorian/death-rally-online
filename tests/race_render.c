@@ -6,8 +6,10 @@
 #include <string.h>
 #include "raceParticipant.h"
 #include "dree_contact.h"
+#include "race_frame.h"
 
 int dword_464F14, circuitImageOffsetX_456ABC, circuitImageOffsetY_456AC0;
+int drmp_view_width=DRMP_CLASSIC_WIDTH, drmp_enhanced_graphics;
 int leftMenuInRaceWidth_456AA0, deployedMines_464F60, trxLITTab_4A9EE0[257];
 int trxSHA1Bpk_50E718, dword_481BE8, dword_46ECE4, dword_50EF20, dword_50351C;
 int dword_4A8A80, dword_4A6AD0, dword_4A7A4C, raceEffectiveHalfWidth_445014, raceEffectiveHalfHeight_44501C;
@@ -16,6 +18,10 @@ Mines raceMines[32];
 static int tick;
 int refreshScreenWithDelay(void) { return tick; }
 void drmp_begin_headlights(void);
+void drmp_finish_headlights(void);
+void drmp_finish_shadows(void);
+extern DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+extern int trxVARJOTab_466F00[257];
 void drmp_draw_mine_explosions(void);
 int iluminateTriangle_43D530(int,int,int,int,int,int,int);
 
@@ -41,6 +47,44 @@ static void lights(const uint8_t *table)
         for (size_t i=0;i<sizeof screen;++i)
             assert(screen[i] == (first[i]!=original[i] ? first[i] : second[i]));
     }
+}
+
+static void soft_edges(void)
+{
+    unsigned char *light=(unsigned char *)trxLITTab_4A9EE0;
+    unsigned char *shadow=(unsigned char *)trxVARJOTab_466F00;
+    static DrmpPostFx recorded[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+    dword_464F14=(int)(intptr_t)screen;
+    drmp_enhanced_graphics=1;
+    leftMenuInRaceWidth_456AA0=64;
+    for(int i=0;i<256;++i) { light[i]=(unsigned char)(i+16); shadow[i]=(unsigned char)(i-7); }
+    for(int order=0;order<2;++order) {
+        memset(screen,40,sizeof screen);
+        drmp_begin_headlights();
+        beam(order,light);
+        beam(!order,light);
+        drmp_finish_headlights();
+        for(size_t i=0;i<sizeof screen;++i) assert(screen[i]==40 || screen[i]==56);
+        iluminateTriangle_43D530(50,140,170,120,167,77,(int)shadow);
+        drmp_finish_shadows();
+        if(order==0) memcpy(recorded,drmp_post_fx,sizeof recorded);
+        else assert(memcmp(recorded,drmp_post_fx,sizeof recorded)==0);
+    }
+    int light_edges=0, shadow_edges=0;
+    for(int y=0;y<DRMP_FRAME_HEIGHT;++y) {
+        for(int x=0;x<drmp_view_width;++x) {
+            DrmpPostFx fx=drmp_post_fx[y][x];
+            light_edges+=fx.light.coverage!=0;
+            shadow_edges+=fx.shadow.coverage!=0;
+            if(x<64) {
+                assert(!fx.light.coverage && !fx.shadow.coverage);
+                assert(screen[512*y+96+x]==40);
+            }
+        }
+    }
+    assert(light_edges>0 && shadow_edges>0);
+    leftMenuInRaceWidth_456AA0=0;
+    drmp_enhanced_graphics=0;
 }
 static void mines(void)
 {
@@ -131,9 +175,10 @@ int main(int argc,char **argv)
         lights(table);
     }
     fclose(in);
+    soft_edges();
     mines();
     contact();
     turning_lights();
-    puts("PASS: 360 headings, overlapping beams on 9 tracks, mine animation and sprite-mask collisions.");
+    puts("PASS: 360 headings, overlapping beams on 9 tracks, soft edges, mine animation and sprite-mask collisions.");
 }
 

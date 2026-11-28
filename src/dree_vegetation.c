@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 extern int dword_464F14, leftMenuInRaceWidth_456AA0;
+extern int drmp_view_width;
 
 /* SCE materials 0x80 and 0x8a select gradients in the track palette.
    Both interpolate a palette index across the triangle. */
@@ -20,7 +21,7 @@ void drmp_draw_vegetation(int object, int face, int material)
     const Sce3DObject *obj = &sce2Texture[object];
     const int indices[3] = {obj->dword_4B46BC[face], obj->dword_4B484C[face], obj->dword_4B49DC[face]};
     int x[3], y[3], colour[3];
-    int left = 319, right = 0, top = 199, bottom = 0;
+    int left = drmp_view_width - 1, right = 0, top = 199, bottom = 0;
     for (int i=0; i<3; ++i) {
         int vertex = indices[i];
         x[i] = obj->dword_4B4D0C[vertex] + leftMenuInRaceWidth_456AA0;
@@ -32,7 +33,7 @@ void drmp_draw_vegetation(int object, int face, int material)
         if (y[i] > bottom) bottom = y[i];
     }
     if (left < leftMenuInRaceWidth_456AA0) left = leftMenuInRaceWidth_456AA0;
-    if (right > 319) right = 319;
+    if (right >= drmp_view_width) right = drmp_view_width-1;
     if (top < 0) top = 0;
     if (bottom > 199) bottom = 199;
 

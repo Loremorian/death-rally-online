@@ -1,20 +1,92 @@
 #include <stdint.h>
 #include <string.h>
 #include "raceParticipant.h"
+#include "race_frame.h"
 
 /* The track light table maps palette indices, not light intensities.
    Neighbouring triangles and intersecting beams share one light pass. */
-static uint8_t lit[200][320];
-void drmp_begin_headlights(void)
+extern int drmp_view_width;
+extern int dword_464F14, leftMenuInRaceWidth_456AA0;
+extern int drmp_enhanced_graphics;
+static uint8_t lit[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+static const uint8_t *soft_table;
+static int soft_left, soft_top, soft_right, soft_bottom;
+
+static void reset_coverage(void)
 {
     memset(lit, 0, sizeof(lit));
+    soft_table = NULL;
+    soft_left = drmp_view_width;
+    soft_top = DRMP_FRAME_HEIGHT;
+    soft_right = soft_bottom = 0;
+}
+
+void drmp_begin_headlights(void)
+{
+    reset_coverage();
+    if (drmp_enhanced_graphics) memset(drmp_post_fx, 0, sizeof(drmp_post_fx));
+}
+
+static void soft_span(int y,int left,int right,const uint8_t *table)
+{
+    if (right<=left) return;
+    soft_table=table;
+    memset(&lit[y][left],1,right-left);
+    if (left<soft_left) soft_left=left;
+    if (right>soft_right) soft_right=right;
+    if (y<soft_top) soft_top=y;
+    if (y+1>soft_bottom) soft_bottom=y+1;
+}
+
+/* Filter the union of the triangles. A pixel in multiple triangles gets
+   one table lookup, and triangle seams inside a beam do not get softened. */
+static void apply_soft_coverage(int shade)
+{
+    if (!drmp_enhanced_graphics || !soft_table) return;
+    const int left=soft_left>leftMenuInRaceWidth_456AA0?soft_left-1:soft_left;
+    const int right=soft_right<drmp_view_width?soft_right+1:soft_right;
+    const int top=soft_top>0?soft_top-1:soft_top;
+    const int bottom=soft_bottom<DRMP_FRAME_HEIGHT?soft_bottom+1:soft_bottom;
+    for (int y=top; y<bottom; ++y) {
+        const uint8_t *prev=lit[y>0?y-1:y], *mid=lit[y], *next=lit[y+1<DRMP_FRAME_HEIGHT?y+1:y];
+        uint8_t *row=(uint8_t *)(uintptr_t)dword_464F14+96+512*y;
+        for (int x=left; x<right; ++x) {
+            const int a=x>leftMenuInRaceWidth_456AA0?x-1:x, b=x+1<drmp_view_width?x+1:x;
+            const int coverage=prev[a]+2*prev[x]+prev[b]+2*(mid[a]+2*mid[x]+mid[b])+
+                next[a]+2*next[x]+next[b];
+            if (!coverage) continue;
+            const uint8_t original=row[x], target=soft_table[original];
+            if (target==original) continue;
+            if (mid[x]) row[x]=target;
+            if (coverage==16) continue;
+            DrmpSoftEdge *edge=shade?&drmp_post_fx[y][x].shadow:&drmp_post_fx[y][x].light;
+            *edge=(DrmpSoftEdge){original,target,row[x],coverage*16};
+        }
+    }
+}
+
+void drmp_finish_headlights(void)
+{
+    if (!drmp_enhanced_graphics) return;
+    apply_soft_coverage(0);
+    reset_coverage();
+}
+
+void drmp_finish_shadows(void)
+{
+    apply_soft_coverage(1);
 }
 
 static void headlight_span(uint8_t *row, int y, int left, int right, const uint8_t *table)
 {
     if (y < 0 || y >= 200) return;
     if (left < 0) left = 0;
-    if (right > 320) right = 320;
+    if (right > drmp_view_width) right = drmp_view_width;
+    if (drmp_enhanced_graphics) {
+        soft_span(y,left,right,table);
+        return;
+    }
     for (int x = left; x < right; ++x) {
         if (!lit[y][x]) {
             row[x] = table[row[x]];
@@ -32,8 +104,6 @@ static int edge_x(LightPoint a, LightPoint b, int y)
     int slope = (b.x-a.x)*65536 / (b.y-a.y);
     return (a.x*65536 + 32768 + (y-a.y)*slope) >> 16;
 }
-
-extern int leftMenuInRaceWidth_456AA0;
 
 int drmp_headlight_triangle(uint8_t *buffer, const uint8_t *table,
                             int x1, int y1, int x2, int y2, int x3, int y3)
@@ -60,8 +130,7 @@ int drmp_headlight_triangle(uint8_t *buffer, const uint8_t *table,
 /* BLOWI has five transparent 16x16 animation frames, followed by the
    scorch mark. Slot 5 is a delay before recycling the mine. */
 extern void *blowiBpk;
-extern int dword_464F14, circuitImageOffsetX_456ABC, circuitImageOffsetY_456AC0;
-extern int leftMenuInRaceWidth_456AA0, deployedMines_464F60;
+extern int circuitImageOffsetX_456ABC, circuitImageOffsetY_456AC0, deployedMines_464F60;
 extern int refreshScreenWithDelay(void);
 
 void drmp_draw_mine_explosions(void)
@@ -75,7 +144,7 @@ void drmp_draw_mine_explosions(void)
         if (frame >= 0) {
             int x = leftMenuInRaceWidth_456AA0 + mine.dword_481C00 - circuitImageOffsetX_456ABC;
             int y = mine.dword_481C04 - circuitImageOffsetY_456AC0;
-            if (frame < 5 && x >= 8 && x + 8 < 320 && y >= 8 && y + 8 < 200) {
+            if (frame < 5 && x >= 8 && x + 8 < drmp_view_width && y >= 8 && y + 8 < 200) {
                 const uint8_t *sprite = (const uint8_t *)blowiBpk + 256 * frame;
                 for (int dy = 0; dy < 16; ++dy) {
                     uint8_t *dst = (uint8_t *)(uintptr_t)dword_464F14 + 96 + 512*(y-8+dy) + x-8;

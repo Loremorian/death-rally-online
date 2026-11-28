@@ -1,6 +1,6 @@
 # Death Rally Online
 
-[Русский](README.ru.md) · [Download v0.0.1-r3](https://github.com/Loremorian/death-rally-online/releases/tag/v0.0.1-r3) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
+[Русский](README.ru.md) · [Download the latest release](https://github.com/Loremorian/death-rally-online/releases/latest) · [Quick start](docs/QUICKSTART.md) · [Credits](CREDITS.md)
 
 ## Public server is online
 
@@ -37,6 +37,8 @@ Join the [community discussions](https://github.com/Loremorian/death-rally-onlin
 ## Play
 
 Install the Windows client or extract the portable ZIP, then launch `DreeClient.exe`. Both downloads include the game files. Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
+
+In **Graphics**, turn on **16:9 display support** to see more of the track horizontally or **Enhanced graphics** to soften headlights, shadows and scene edges while keeping the dashboard sharp. Both settings are off by default and apply from the next race.
 
 ## Build and fork
 

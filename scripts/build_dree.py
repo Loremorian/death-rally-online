@@ -2,6 +2,7 @@
 from pathlib import Path
 from prepare_runtime import ASSETS
 from track_previews import build_previews
+import argparse
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ import subprocess
 import shutil
 import sys
 import xml.etree.ElementTree as ET
-from build_client import package_client, rival_include
+from build_client import build_client, package_client, rival_include
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -17,6 +18,12 @@ from drmp.settings import PAINTS
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", type=Path, help="Build a separate client folder under build for testing")
+    args = parser.parse_args()
+    runtime = args.runtime.resolve() if args.runtime else ROOT / "Client"
+    if args.runtime and not runtime.is_relative_to(ROOT / "build"):
+        parser.error("--runtime must be under build")
     source = ROOT / "upstream" / "DreeRally"
     build = ROOT / "build" / "dree"
     build.mkdir(parents=True, exist_ok=True)
@@ -49,8 +56,7 @@ def main():
     if result.returncode:
         print((build / "compile.log").read_text(encoding="utf-8")[-16000:])
         raise SystemExit(result.returncode)
-    runtime = ROOT / "Client"
-    runtime.mkdir(exist_ok=True)
+    runtime.mkdir(parents=True, exist_ok=True)
     for path in (ROOT / "Drally-OfWin").iterdir():
         if path.suffix.lower() in {".bpa", ".haf", ".dll"}:
             shutil.copy2(path, runtime / path.name)
@@ -64,7 +70,14 @@ def main():
     hashes = {name: hashlib.sha256((runtime / name).read_bytes()).hexdigest() for name in files}
     fingerprint = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
     (runtime / "assets.json").write_text(json.dumps({"sha256": fingerprint, "files": hashes}, indent=2))
-    package_client()
+    if args.runtime:
+        from lobby_art import write_menu_art
+        from client_licenses import install
+        install(ROOT, runtime)
+        write_menu_art(runtime, runtime / "previews")
+        build_client(runtime / "DreeClient.exe", bundled_art=False)
+    else:
+        package_client()
     print(runtime / "DreeRally.exe")
 
 
