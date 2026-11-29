@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 
 from .race import Race
-from .settings import PAINTS, RIVALS, RIVAL_MODELS, draw_grid, grid_colors, validate
+from .settings import CARS, TRACKS, PAINTS, RIVALS, RIVAL_MODELS, draw_grid, grid_colors, validate
 from .career import TRACK_POOLS, PRIZES, PICKUP_VALUE
 
 log = logging.getLogger("drmp.room")
@@ -29,7 +29,7 @@ class Player:
 
 class Room:
     def __init__(self, hub, room_id, title, *, mode="arcade", countdown=0, track=1, laps=4, car=0, bot_mode="original", assets=None):
-        if not 1 <= track <= 9 or not 1 <= laps <= 20 or not 0 <= car <= 5:
+        if not 1 <= track <= len(TRACKS) or not 1 <= laps <= 20 or not 0 <= car < len(CARS):
             raise ValueError("Invalid race settings")
         self.hub, self.id, self.title = hub, room_id, title
         self.mode, self.tier = mode, 0
@@ -77,7 +77,7 @@ class Room:
                 driver["loadout"] = self.hub.db.career.active(driver["name"])
         return {"type": "lobby", "room": self.id, "title": self.title, "bot_names": [f"Бот {i+1}" for i in range(4-len(self.players))], "state": self.state, "host": self.host_id,
                 "players": drivers, "mode":self.mode, "tier":self.tier,"signed":[RIVALS[i] for i in self.signups] if self.meet else [],
-                "tracks":TRACK_POOLS[self.tier] if self.mode=="career" else list(range(1,10)),
+                "tracks":TRACK_POOLS[self.tier] if self.mode=="career" else list(range(1, len(TRACKS) + 1)),
                 "meet_host": next(iter(self.meet.players),None) if self.meet else None,
                 "prizes": PRIZES[self.tier], "rematch":self.mode == "arcade" and self.previous is not None,
                 "bots": 4 - len(self.players), "settings": self.settings,

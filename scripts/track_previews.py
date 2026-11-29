@@ -40,6 +40,31 @@ def decode_image(data, expected_size):
     return output
 
 
+def car_tiles(runtime, menu):
+    showroom = decode_image(menu["CARRES.BPK"], 6 * 4 * 100 * 52)
+    tiles = [bytes(showroom[model*4*5200 + (y*4//3)*100 + x*4//3]
+                   for y in range(39) for x in range(75)) for model in range(6)]
+    # SPECIAL has no showroom image. Put one real 40x40 race sprite in
+    # the same menu palette and paint mask as the six results-screen cars.
+    engine = dict(menu_entries((runtime / "ENGINE.BPA").read_bytes()))
+    sprite = decode_image(engine["SPECIAL.BPK"], 96 * 40 * 40)
+    track = dict(menu_entries((runtime / "TR0.BPA").read_bytes()))
+    width, height = struct.unpack_from("<II", track["TR0-INF.BIN"])
+    palette = decode_image(track["TR0-IMA.BPK"], width*height + 778)[10:778]
+    target = menu["MENU.PAL"]
+    shades = {0: 0}
+    for index in range(1, 25):
+        if index >= 15:
+            shades[index] = 64 + round((index - 15) * 15 / 9)
+        else:
+            rgb = palette[3*index:3*index+3]
+            shades[index] = min((i for i in range(256) if not 64 <= i < 80),
+                                key=lambda i: sum((a-b)**2 for a,b in zip(rgb, target[3*i:3*i+3])))
+    tiles.append(bytes(shades[sprite[12*1600 + (y*40//39)*40 + x-18]] if 18 <= x < 58 else 0
+                       for y in range(39) for x in range(75)))
+    return tiles
+
+
 def build_previews(runtime, paints):
     assets = dict(menu_entries((runtime / "MENU.BPA").read_bytes()))
     palette = assets["MENU.PAL"]
@@ -47,8 +72,8 @@ def build_previews(runtime, paints):
     folder = runtime / "previews"
     folder.mkdir(exist_ok=True)
     names = []
-    for track in range(1, 10):
-        pixels = decode_image(assets[f"TSHAPE{track:02}.BPK"], 360 * 274)
+    for track, shape in enumerate((*range(1, 10), 19), 1):
+        pixels = decode_image(assets[f"TSHAPE{shape:02}.BPK"], 360 * 274)
         # Average 3x3 source pixels so thin roads survive the reduction.
         rgb = bytearray()
         for y in range(0, 273, 3):
@@ -60,7 +85,7 @@ def build_previews(runtime, paints):
         names.append(name)
     # CARRES contains four palette variants of each 100x52 results-screen car.
     # Its first variant uses entries 64..79 for the painted bodywork.
-    cars = decode_image(assets["CARRES.BPK"], 6 * 4 * 100 * 52)
+    tiles = car_tiles(runtime, assets)
     copper = assets["COPPER.PAL"]
     (folder / "copper.pal").write_bytes(copper)
     names.append("previews/copper.pal")
@@ -73,12 +98,8 @@ def build_previews(runtime, paints):
             else:
                 channels = [c + (63-c) * (shade-8)/8 for c in body]
             lookup[64 + shade] = tuple(int(c) * 255 // 63 for c in channels)
-        for model in range(6):
-            start = model * 4 * 5200
-            rgb = bytearray()
-            for y in range(39):
-                for x in range(75):
-                    rgb.extend(lookup[cars[start + (y*4//3)*100 + x*4//3]])
+        for model, tile in enumerate(tiles):
+            rgb = b"".join(bytes(lookup[index]) for index in tile)
             name = f"previews/car{model}-{color}.ppm"
             (runtime / name).write_bytes(b"P6\n75 39\n255\n" + rgb)
             names.append(name)

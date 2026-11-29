@@ -18,7 +18,7 @@ from .race import ROOT, PROTOCOL
 from .room import Player, Room
 from .meet import Meet
 from .server_tls import server_context
-from .settings import BOT_MODES, PAINTS, nickname
+from .settings import CARS, TRACKS, BOT_MODES, PAINTS, nickname
 
 log = logging.getLogger("drmp.server")
 
@@ -402,9 +402,9 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind",default="127.0.0.1")
     parser.add_argument("--port",type=int,default=27960)
-    parser.add_argument("--track",type=int,choices=range(1,10),default=1)
+    parser.add_argument("--track",type=int,choices=range(1, len(TRACKS) + 1),default=1)
     parser.add_argument("--laps",type=int,choices=range(1,21),default=4)
-    parser.add_argument("--car",type=int,choices=range(6),default=0)
+    parser.add_argument("--car",type=int,choices=range(len(CARS)),default=0)
     parser.add_argument("--bot-mode",choices=BOT_MODES,default="original")
     parser.add_argument("--data-dir",type=Path,default=Path(os.environ.get("LOCALAPPDATA") or Path.home()/".local/share")/"DreeRally"/"server")
     parser.add_argument("--cert",type=Path)

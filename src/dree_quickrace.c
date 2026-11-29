@@ -110,9 +110,9 @@ int drmp_dree_quickrace(void) {
     setWindowCaption2();
     recalculateSDLTicks_43C740();
     for (i = 1; i < __argc; ++i) {
-        if (!strcmp(__argv[i], "--track") && i+1 < __argc) track = number(__argv[++i], 1, 9);
-        else if (!strcmp(__argv[i], "--car") && i+1 < __argc) car = number(__argv[++i], 0, 5);
-        else if (!strcmp(__argv[i], "--bot-car") && i+1 < __argc) bot_car = number(__argv[++i], -1, 5);
+        if (!strcmp(__argv[i], "--track") && i+1 < __argc) track = number(__argv[++i], 1, 10);
+        else if (!strcmp(__argv[i], "--car") && i+1 < __argc) car = number(__argv[++i], 0, 6);
+        else if (!strcmp(__argv[i], "--bot-car") && i+1 < __argc) bot_car = number(__argv[++i], -1, 6);
         else if (!strcmp(__argv[i], "--equipment") && i+3 < __argc) {
             int driver=number(__argv[++i],0,3);
             equipment[driver]=number(__argv[++i],0,7);
@@ -127,7 +127,7 @@ int drmp_dree_quickrace(void) {
             d[4] = number(__argv[++i],0,99);
         }
         else if (!strcmp(__argv[i], "--bot-cars") && i+3 < __argc) {
-            for (int j = 0; j < 3; ++j) bot_cars[j] = number(__argv[++i], -1, 5);
+            for (int j = 0; j < 3; ++j) bot_cars[j] = number(__argv[++i], -1, 6);
         }
         else if (!strcmp(__argv[i], "--rivals") && i+4 < __argc) {
             custom_grid = 1;
@@ -160,7 +160,7 @@ int drmp_dree_quickrace(void) {
         }
         else if (!strcmp(__argv[i], "--smoke-frames") && i+1 < __argc) smoke_frames = number(__argv[++i], 1, 10000);
     }
-    if (engine > cars[car].engineUpgrades || tire > cars[car].tireUpgrades || armour > cars[car].armourUpgrades) {
+    if ((car == 6 && (engine || tire || armour)) || engine > cars[car].engineUpgrades || tire > cars[car].tireUpgrades || armour > cars[car].armourUpgrades) {
         diagnosticLog("Invalid upgrades for car %d", car);
         exit(2);
     }
@@ -177,7 +177,7 @@ int drmp_dree_quickrace(void) {
     }
     numberOfLaps = laps;
     firstRacePlayed_464F44 = 0;
-    snprintf(raceFilePrefix_45EA50, sizeof(raceFilePrefix_45EA50), "TR%d", track);
+    snprintf(raceFilePrefix_45EA50, sizeof(raceFilePrefix_45EA50), "TR%d", track == 10 ? 0 : track);
     memset(raceParticipant, 0, sizeof(RaceParticipant)*4);
     extractFromBpa("MENU.BPA", rival_colors, "CARCOL.PAL");
     for (i = 0; i < 4; ++i) {
@@ -216,6 +216,10 @@ int drmp_dree_quickrace(void) {
         p->rocket = !!(equipment[i] & 4);
         if (p->damage < sabotage_damage[i]) p->damage=sabotage_damage[i];
         p->difficulty = i < (drmp_humans ? drmp_humans : 1) ? 3 : 1;
+        if (p->carType == 6) {
+            p->engine = p->tire = p->armour = 0;
+            p->difficulty = 1; /* Original armed Adversary, medium difficulty. */
+        }
         p->r = colors[i][0]; p->g = colors[i][1]; p->b = colors[i][2];
         if (bot) {
             p->r = rival_colors[rival_ids[i]][0];

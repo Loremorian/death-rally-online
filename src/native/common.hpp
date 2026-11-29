@@ -184,13 +184,15 @@ inline void password_write(const wstring &key, const string &pwd) {
     pref(key, enc);
 }
 inline const wchar_t *tracks[] = {L"Suburbia", L"Downtown",  L"Utopia",    L"Rock Zone", L"Snake Alley",
-                                  L"Oasis",    L"Velodrome", L"Holocaust", L"Bogota"};
-inline const wchar_t *cars[] = {L"Vagabond", L"Dervish", L"Sentinel", L"Shrieker", L"Wraith", L"Deliverator"};
+                                  L"Oasis",    L"Velodrome", L"Holocaust", L"Bogota", L"Adversary"};
+inline const wchar_t *cars[] = {L"Vagabond", L"Dervish", L"Sentinel", L"Shrieker", L"Wraith", L"Deliverator", L"Adversary"};
+inline constexpr int trackCount = sizeof(tracks) / sizeof(tracks[0]);
+inline constexpr int modelCount = sizeof(cars) / sizeof(cars[0]);
 inline const wchar_t *paints[] = {L"Красный",   L"Синий",     L"Жёлтый",     L"Зелёный",
                                   L"Оранжевый", L"Бирюзовый", L"Фиолетовый", L"Розовый"};
 inline const int paint_index[] = {0, 160, 40, 80, 24, 128, 184, 224};
 #include "../classic_rivals.h"
-inline const int limits[][3] = {{1, 2, 1}, {2, 2, 2}, {2, 3, 2}, {3, 3, 3}, {3, 4, 3}, {4, 4, 4}};
+inline const int limits[][3] = {{1, 2, 1}, {2, 2, 2}, {2, 3, 2}, {3, 3, 3}, {3, 4, 3}, {4, 4, 4}, {0, 0, 0}};
 inline const char *upgrades[] = {"engine", "tire", "armour"};
 inline Obj defaults() {
     return {{"track", 1},

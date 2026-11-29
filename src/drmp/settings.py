@@ -29,7 +29,7 @@ def draw_grid(settings, names, rng):
     same = cfg.pop("bot_same", None)
     models = list(cfg["bot_cars"])
     player = cfg["car"]
-    neighbours = [m for m in (player - 1, player + 1) if 0 <= m < len(CARS)]
+    neighbours = [m for m in (player - 1, player + 1) if m in RIVAL_MODELS]
     for i in range(4 - len(names)):
         if same:
             models[i] = player
@@ -46,13 +46,13 @@ def nickname(value):
         raise ValueError("Ник: 1–11 знаков, латиница и цифры. Внутри можно пробел, дефис и подчёркивание.")
     return value.upper()
 TRACKS = ("Suburbia", "Downtown", "Utopia", "Rock Zone", "Snake Alley", "Oasis",
-          "Velodrome", "Holocaust", "Bogota")
-CARS = ("Vagabond", "Dervish", "Sentinel", "Shrieker", "Wraith", "Deliverator")
+          "Velodrome", "Holocaust", "Bogota", "Adversary")
+CARS = ("Vagabond", "Dervish", "Sentinel", "Shrieker", "Wraith", "Deliverator", "Adversary")
 # Indices in the original licence screen's COPPER.PAL.
 PAINTS = (("Красный", 0), ("Синий", 160), ("Жёлтый", 40), ("Зелёный", 80),
           ("Оранжевый", 24), ("Бирюзовый", 128), ("Фиолетовый", 184), ("Розовый", 224))
 UPGRADES = ("engine", "tire", "armour")
-LIMITS = ((1, 2, 1), (2, 2, 2), (2, 3, 2), (3, 3, 3), (3, 4, 3), (4, 4, 4))
+LIMITS = ((1, 2, 1), (2, 2, 2), (2, 3, 2), (3, 3, 3), (3, 4, 3), (4, 4, 4), (0, 0, 0))
 BOT_MODES = ("original", "dree")
 BOT_MODE_LABELS = ("Like original", "Dree")
 

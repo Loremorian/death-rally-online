@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 import sqlite3
-from .settings import RIVALS, nickname
+from .settings import CARS, TRACKS, RIVALS, nickname
 from .career import Career, PRIZES, PICKUP_VALUE
 
 
@@ -183,7 +183,7 @@ class Accounts:
                     **dict(zip(("wins","races","finished","podiums","laps","multiplayer"), row)))
 
     def leaders(self, track, car):
-        if type(track) is not int or type(car) is not int or not 1 <= track <= 9 or not 0 <= car <= 5:
+        if type(track) is not int or type(car) is not int or not 1 <= track <= len(TRACKS) or not 0 <= car < len(CARS):
             raise ValueError("Неизвестная трасса или машина.")
         return dict(type="leaders", track=track, car=car, classic_rivals=True,
                     wins=self.db.execute("""SELECT name,wins FROM players WHERE wins>0 UNION ALL

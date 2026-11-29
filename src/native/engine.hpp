@@ -117,8 +117,8 @@ public:
 };
 inline wstring engine_args(const J &cfg, const Arr &slots) {
     auto num = [](int n) { return L" " + std::to_wstring(n); };
-    int model = index_of(cfg["car"], 0, 5);
-    wstring args = L"--quick-race --track" + num(index_of(cfg["track"], 1, 9)) + L" --laps" +
+    int model = index_of(cfg["car"], 0, modelCount-1);
+    wstring args = L"--quick-race --track" + num(index_of(cfg["track"], 1, trackCount)) + L" --laps" +
                    num(index_of(cfg["laps"], 1, 20)) + L" --car" + num(model);
     for (int i = 0; i < 3; ++i)
         args += L" --" + wide(upgrades[i]) + num(index_of(cfg[upgrades[i]], 0, limits[model][i]));
@@ -126,10 +126,10 @@ inline wstring engine_args(const J &cfg, const Arr &slots) {
     args += L" --mines" + num(index_of(cfg["mines"], 0, 1)) + L" --spikes" + num(index_of(cfg["spikes"], 0, 1));
     if(cfg["unlimited_mines"].int_value()==1) args+=L" --unlimited-mines 1";
     if(cfg["unlimited_turbo"].int_value()==1) args+=L" --unlimited-turbo 1";
-    args += L" --bot-car" + num(index_of(cfg["bot_car"], -1, 5)) + L" --bot-cars";
+    args += L" --bot-car" + num(index_of(cfg["bot_car"], -1, modelCount-1)) + L" --bot-cars";
     require(cfg["bot_cars"].array_items().size() == 3 && slots.size() == 4, "Неполный состав гонки.");
     for (auto &bot : cfg["bot_cars"].array_items())
-        args += num(index_of(bot, -1, 5));
+        args += num(index_of(bot, -1, modelCount-1));
     if(cfg["pickup_value"].is_number()) args += L" --pickup-value"+num(index_of(cfg["pickup_value"],1,500));
     args += L" --paints";
     for (auto &s : slots)

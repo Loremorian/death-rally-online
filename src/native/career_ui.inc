@@ -14,11 +14,11 @@
         add(PaintSlider,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS);
         SendMessageW(h(PaintSlider),TBM_SETRANGE,TRUE,MAKELPARAM(0,255));
         auto data=FindResourceW(nullptr,MAKEINTRESOURCEW(113),RT_RCDATA);
-        if(data && SizeofResource(nullptr,data)==6*75*39)
+        if(data && SizeofResource(nullptr,data)==modelCount*75*39)
             bodyMask=(const BYTE*)LockResource(LoadResource(nullptr,data));
         else {
             localBodyMask=read_file(runtime/L"previews/car-mask.bin");
-            require(localBodyMask.size()==6*75*39,"Run PrepareClient.exe to prepare the car paint masks.");
+            require(localBodyMask.size()==modelCount*75*39,"Run PrepareClient.exe to prepare the car paint masks.");
             bodyMask=reinterpret_cast<const BYTE*>(localBodyMask.data());
         }
         auto saved=pref(L"paint");
@@ -29,7 +29,7 @@
     }
     void recolor() {
         const auto *rgb=(const BYTE*)copper.data()+paletteIndex*3;
-        for(int model=0;model<6;++model) {
+        for(int model=0;model<modelCount;++model) {
             tinted[model]=models[0][model];
             auto &pic=tinted[model];
             int pitch=(pic.width*3+3)&~3;
@@ -48,7 +48,7 @@
         int next=int(SendMessageW(h(PaintSlider),TBM_GETPOS,0,0));
         if(next!=paletteIndex) {
             paletteIndex=next; recolor();
-            for(int i=0;i<6;++i) InvalidateRect(h(CarFirst+i),nullptr,FALSE);
+            for(int i=0;i<modelCount;++i) InvalidateRect(h(CarFirst+i),nullptr,FALSE);
         }
         if(code!=TB_THUMBTRACK) {
             paintChosen=true;
@@ -270,7 +270,7 @@
             print(305,y,673,24,15,false,meta,DT_SINGLELINE);
             auto headline=language.tr(L"{} побеждает на трассе");
             auto token=headline.find(L"{}"); if(token!=wstring::npos) headline.replace(token,2,wide(s["winner"].string_value()));
-            headline+=L" "+wstring(tracks[index_of(s["track"],1,9)-1]);
+            headline+=L" "+wstring(tracks[index_of(s["track"],1,trackCount)-1]);
             print(305,y+24,675,41,29,true,headline,DT_SINGLELINE|DT_END_ELLIPSIS);
             auto line=language.tr(L"Второе место")+L" — "+wide(s["runner"].string_value());
             auto &record=s["record"];
@@ -279,7 +279,7 @@
                 std::wostringstream lap;
                 lap<<ms/60000<<L":"<<std::setfill(L'0')<<std::setw(2)<<(ms/1000)%60<<L"."<<std::setw(3)<<ms%1000;
                 line=language.tr(L"Рекорд круга")+L" · "+wide(record[0].string_value())+L" / "+
-                     cars[index_of(record[1],0,5)]+L" / "+lap.str();
+                     cars[index_of(record[1],0,modelCount-1)]+L" / "+lap.str();
             }
             print(306,y+71,670,26,18,false,line,DT_SINGLELINE|DT_END_ELLIPSIS);
             rule(y+105,1);

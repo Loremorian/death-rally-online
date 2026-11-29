@@ -50,8 +50,8 @@ enum Id {
     SameCars = 53,
     ChoosePortrait, AvatarFirst,
     GarageTab=65, PaperTab, ServerStats, RoomType, BuyCar, DriveCar, RepairCar, PartFirst,
-    ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, Fun, InfiniteMines, InfiniteTurbo,
-    ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99, GarageAck=109,
+    ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, InfiniteMines=85, InfiniteTurbo,
+    ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99, GarageAck=110,
     TrackFirst = 100,
     CarFirst = 120,
     PaintFirst = 140,
@@ -102,7 +102,7 @@ static wstring lower(wstring s) {
     return s;
 }
 class Client {
-    enum class Page { Race, Scores, Profile, Results, Portraits, Garage, Market, Newspaper, Stats, Fun, Graphics };
+    enum class Page { Race, Scores, Profile, Results, Portraits, Garage, Market, Newspaper, Stats, Graphics };
     Page page = Page::Race;
     J profile, grid, rankings;
     string profileQuery;
@@ -146,7 +146,7 @@ class Client {
     double scale = 1;
     int ox = 0, oy = 0;
     bool initialized = false, closing = false;
-    Picture maps[9], models[8][6];
+    Picture maps[trackCount], models[8][modelCount];
     COLORREF paint[8]{};
     wstring ip, notice = L"Выберите трассу для одиночной гонки или войдите на сервер.";
     string player, match;
@@ -162,7 +162,7 @@ class Client {
     bool useWidescreen=false;
     bool useEnhancedGraphics=false;
     string copper;
-    Picture tinted[6];
+    Picture tinted[modelCount];
     const BYTE *bodyMask=nullptr;
     string localBodyMask;
     J garage,meet,paper,serverStats,receipt;
@@ -264,7 +264,7 @@ class Client {
         add(RegisteredCount, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
         add(Ping, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
         add(Account, L"STATIC", L"", SS_CENTERIMAGE | SS_NOPREFIX);
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < trackCount; ++i)
             maps[i].load(runtime / L"previews" / (L"TR" + std::to_wstring(i + 1) + L".ppm"));
         auto palette = read_file(runtime / L"previews/copper.pal");
         copper=palette;
@@ -272,7 +272,7 @@ class Client {
         for (int c = 0; c < 8; ++c) {
             auto p = (const BYTE *)palette.data() + paint_index[c] * 3;
             paint[c] = RGB(p[0] * 255 / 63, p[1] * 255 / 63, p[2] * 255 / 63);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < modelCount; ++i)
                 models[c][i].load(runtime / L"previews" /
                                   (L"car" + std::to_wstring(i) + L"-" + std::to_wstring(c) + L".ppm"));
         }
@@ -330,15 +330,14 @@ class Client {
         }
         button(Mines, L"Мины");
         button(Spikes, L"Шипастый бампер");
-        button(Fun,L"Fun");
         for(int id:{InfiniteMines,InfiniteTurbo}) {
             captions[id]=id==InfiniteMines?L"Бесконечные мины":L"Бесконечное ускорение";
             add(id,L"BUTTON",captions[id].c_str(),BS_AUTOCHECKBOX);
             SetWindowTheme(h(id),L"",L"");
         }
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < trackCount; ++i)
             button(TrackFirst + i, tracks[i]);
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < modelCount; ++i)
             button(CarFirst + i, cars[i]);
         for (int i = 0; i < 8; ++i)
             button(PaintFirst + i, paints[i]);
@@ -394,7 +393,7 @@ class Client {
     }
     void sync() {
         int model = val("car");
-        require(model >= 0 && model < 6 && val("track") >= 1 && val("track") <= 9,
+        require(model >= 0 && model < modelCount && val("track") >= 1 && val("track") <= trackCount,
                 "Некорректные настройки комнаты.");
         for (int i = 0; i < 3; ++i) {
             ranges(Motor + i, 0, limits[model][i]);
@@ -421,7 +420,7 @@ class Client {
             if (r["state"].string_value() != "waiting")
                 continue;
             auto name = wide(r["title"].string_value());
-            auto track = tracks[index_of(r["track"], 1, 9) - 1];
+            auto track = tracks[index_of(r["track"], 1, trackCount) - 1];
             if (lower(name + L" " + track).find(filter) == wstring::npos)
                 continue;
             if (r["id"].string_value() == prev)
@@ -526,16 +525,6 @@ class Client {
         }
         else if (page == Page::Market) layoutMarket();
         else if (page == Page::Garage) layoutGarage();
-        else if(page==Page::Fun) {
-            panels.push_back({276,72,736,557});
-            text(303,96,652,42,L"Fun",2);
-            text(303,178,645,65,language.tr(L"С любой из этих настроек заезд проходит вне зачёта для всех гонщиков."),0,ink,DT_WORDBREAK);
-            place(InfiniteMines,305,270,600,40);
-            place(InfiniteTurbo,305,330,600,40);
-            enable(InfiniteMines,editable()); enable(InfiniteTurbo,editable());
-            place(Continue,794,553,185,40);
-            label(h(Continue),language.tr(L"В лобби"));
-        }
         else if(page==Page::Stats) layoutStats();
         else if(page==Page::Newspaper) layoutPaper();
         else if(page==Page::Race && atBoard()) layoutBoard();
@@ -599,11 +588,11 @@ class Client {
             panels.push_back({276, 72, 428, 557});
             panels.push_back({716, 72, 296, 557});
             text(292, 84, 380, 30, language.tr(L"Трасса"), 2);
-            for (int i = 0; i < 9; ++i)
-                place(TrackFirst + i, 292 + 133 * (i % 3), 123 + 87 * (i / 3), 128, 82);
-            text(292, 394, 380, 32, language.tr(L"Машина"), 2);
-            for (int i = 0; i < 6; ++i)
-                place(CarFirst + i, 292 + 133 * (i % 3), 433 + 56 * (i / 3), 128, 51);
+            for (int i = 0; i < trackCount; ++i)
+                place(TrackFirst + i, 292 + 100 * (i % 4), 118 + 70 * (i / 4), 95, 66);
+            text(292, 329, 380, 32, language.tr(L"Машина"), 2);
+            for (int i = 0; i < modelCount; ++i)
+                place(CarFirst + i, 292 + 100 * (i % 4), 363 + 53 * (i / 4), 95, 50);
             text(292, 555, 250, 20, language.tr(L"Цвет кузова"), 1, muted);
             place(PaintSlider,292,582,247,26);
             enable(PaintSlider,!connecting && (!joined() || waiting()));
@@ -621,8 +610,12 @@ class Client {
                 place(Motor + i, 733 + 89 * i, 221, 82, 170);
             }
             text(733, 266, 220, 18, language.tr(L"Оснащение"), 1, muted);
-            place(Fun,845,259,150,27);
-            label(h(Fun),funRace()?language.tr(L"Fun · вне зачёта"):L"Fun");
+            panels.push_back({292,473,395,77});
+            text(304,479,368,24,funRace() ? language.tr(L"Fun · вне зачёта") : L"Fun",1,gold);
+            place(InfiniteMines,304,508,179,29);
+            place(InfiniteTurbo,485,508,192,29);
+            enable(InfiniteMines,editable());
+            enable(InfiniteTurbo,editable());
             place(Mines, 733, 290, 83, 30);
             place(Spikes, 823, 290, 172, 30);
             text(733, 337, 254, 30, language.tr(joined() ? L"Состав заезда" : L"Машины ботов"), 2);
@@ -662,9 +655,9 @@ class Client {
                 enable(id, editable());
             for (int id : {int(BotCar), int(BotFirst), int(BotFirst)+1, int(BotFirst)+2})
                 enable(id, editable() && !checked(SameCars));
-            for (int i = 0; i < 9; ++i)
+            for (int i = 0; i < trackCount; ++i)
                 enable(TrackFirst + i, editable());
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < modelCount; ++i)
                 enable(CarFirst + i, editable());
             for (int i = 0; i < 8; ++i) {
                 bool occupied = false;
@@ -762,7 +755,7 @@ class Client {
             return;
         }
         bool disabled = d.itemState & ODS_DISABLED;
-        bool track = id >= TrackFirst && id < TrackFirst + 9, car = id >= CarFirst && id < CarFirst + 6,
+        bool track = id >= TrackFirst && id < TrackFirst + trackCount, car = id >= CarFirst && id < CarFirst + modelCount,
              swatch = id >= PaintFirst && id < PaintFirst + 8;
         bool active = (track && id - TrackFirst + 1 == val("track")) || (car && id - CarFirst == displayedCar()) ||
                       (id==GraphicsTab && page==Page::Graphics) ||
@@ -870,7 +863,7 @@ class Client {
         }
         struct Award { const char *key; const wchar_t *title; int goal; };
         const Award awards[] = {{"wins",L"Первая победа",1}, {"podiums",L"Десять подиумов",10},
-            {"tracks",L"Круг на каждой трассе",9}, {"models",L"Круг на каждой машине",6}};
+            {"tracks",L"Круг на каждой трассе",trackCount}, {"models",L"Круг на каждой машине",modelCount}};
         y = 287;
         for (auto &award : awards) {
             int count = std::min(profile[award.key].int_value(), award.goal);
@@ -901,6 +894,7 @@ class Client {
             standings[places[i] - 1] = grid[i];
         page = Page::Results;
         notice = L"Финиш!";
+        if (IsIconic(main)) ShowWindow(main, SW_RESTORE);
     }
     void scoresRequest() {
         if (online())
@@ -988,7 +982,7 @@ class Client {
             if (model < 0) {
                 if (!settings.count("bot_same")) model = playerModel;
                 else if (playerModel == 0) model = 1;
-                else if (playerModel == 5) model = 4;
+                else if (playerModel >= 5) model = playerModel-1; // Auto draws showroom rivals.
                 else model = playerModel + (std::uniform_int_distribution<int>(0,1)(random) ? 1 : -1);
             }
             models.emplace_back(model);
@@ -1124,7 +1118,6 @@ class Client {
             layout();
             return;
         }
-        if(id==Fun && !atBoard() && !careerRoom()) { page=Page::Fun; layout(); return; }
         if (online() && (id == OpenProfile || id == MyProfile || id == SearchProfile)) {
             requestProfile(caption(h(id == SearchProfile ? ProfileNick : Nick)));
             return;
@@ -1183,9 +1176,9 @@ class Client {
             cfg["bot_same"] = int(checked(SameCars));
         else if(id==InfiniteMines || id==InfiniteTurbo)
             cfg[id==InfiniteMines?"unlimited_mines":"unlimited_turbo"]=int(checked(id));
-        else if (id >= TrackFirst && id < TrackFirst + 9)
+        else if (id >= TrackFirst && id < TrackFirst + trackCount)
             cfg["track"] = id - TrackFirst + 1;
-        else if (id >= CarFirst && id < CarFirst + 6) {
+        else if (id >= CarFirst && id < CarFirst + modelCount) {
             int model = id - CarFirst;
             cfg["car"] = model;
             for (int i = 0; i < 3; ++i)
@@ -1315,16 +1308,16 @@ class Client {
                 updateRooms();
             }
             const J &settings = m["settings"];
-            int model = index_of(settings["car"], 0, 5);
-            index_of(settings["track"], 1, 9);
+            int model = index_of(settings["car"], 0, modelCount-1);
+            index_of(settings["track"], 1, trackCount);
             index_of(settings["laps"], 1, 20);
             index_of(settings["spikes"], 0, 1);
             index_of(settings["mines"], 0, 1);
-            index_of(settings["bot_car"], -1, 5);
+            index_of(settings["bot_car"], -1, modelCount-1);
             require(settings["bot_cars"].array_items().size() == 3, "Некорректный список машин ботов.");
             for (int i = 0; i < 3; ++i) {
                 index_of(settings[upgrades[i]], 0, limits[model][i]);
-                index_of(settings["bot_cars"][i], -1, 5);
+                index_of(settings["bot_cars"][i], -1, modelCount-1);
             }
             room = m;
             const J &ack = m["settings_ack"];
@@ -1374,7 +1367,7 @@ class Client {
             grid = m["slots"];
             resultFun=m["settings"]["unlimited_mines"].int_value() || m["settings"]["unlimited_turbo"].int_value();
             receipt=J{};
-            resultTrack = index_of(m["settings"]["track"], 1, 9);
+            resultTrack = index_of(m["settings"]["track"], 1, trackCount);
             page = Page::Race;
             match = m["id"].string_value();
             engine = std::make_unique<Engine>();
@@ -1382,7 +1375,7 @@ class Client {
             view = std::make_unique<RaceView>(
                 *engine,
                 L"DreeRally — " + caption(h(Nick)) + L" — " +
-                    tracks[index_of(m["settings"]["track"], 1, 9) - 1],
+                    tracks[index_of(m["settings"]["track"], 1, trackCount) - 1],
                 language.tr(L"Загрузка трассы…"),
                 [this](int keys) { net.send(Obj{{"type", "input"}, {"id", match}, {"keys", keys}}); },
                 [this]() {
@@ -1724,8 +1717,8 @@ public:
                         SetFocus(h(HeatFirst+selectedHeat)); layout(); continue;
                     }
                     int first=-1, count=0, columns=1;
-                    if (id>=TrackFirst && id<TrackFirst+9) {first=TrackFirst;count=9;columns=3;}
-                    else if (id>=CarFirst && id<CarFirst+6) {first=CarFirst;count=6;columns=page==Page::Garage?6:3;}
+                    if (id>=TrackFirst && id<TrackFirst+trackCount) {first=TrackFirst;count=trackCount;columns=4;}
+                    else if (id>=CarFirst && id<CarFirst+modelCount) {first=CarFirst;count=page==Page::Garage?6:modelCount;columns=page==Page::Garage?6:4;}
                     else if (id>=AvatarFirst && id<AvatarFirst+7) {first=AvatarFirst;count=7;columns=4;}
                     else if (id>=PaintFirst && id<PaintFirst+8) {first=PaintFirst;count=8;columns=8;}
                     if (first>=0) {

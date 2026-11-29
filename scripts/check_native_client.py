@@ -179,7 +179,7 @@ async def check_turbo_and_mine(hwnd,race):
         assert user.GetKeyboardLayout(user.GetWindowThreadProcessId(hwnd,None))==layout
 
 
-async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False):
+async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False,adversary=False,check_fullscreen=True):
     manifest = json.loads((exe.parent/"assets.json").read_text())
     hub = Service(countdown=.1,assets=manifest["sha256"])
     clients = []
@@ -250,8 +250,12 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                     if count == 1: capture(client.hwnd, ROOT/"build/native-portraits.png")
                     client.click(61)
                     await until(lambda:hub.db.profile(client.name)["avatar"]==6,"portrait saved")
-                    client.click(101 if count>1 else 100)
-                    await until(lambda: room.settings["track"]==(2 if count>1 else 1),"track")
+                    track = 10 if adversary else 2 if count > 1 else 1
+                    client.click(100 + track - 1)
+                    await until(lambda: room.settings["track"] == track, "track")
+                    if adversary:
+                        client.click(126)
+                        await until(lambda: room.settings["car"] == 6, "Adversary car")
                     client.combo(50,3)
                     await until(lambda: room.settings["bot_cars"][0]==2,"bot car")
                     client.click(53)
@@ -262,12 +266,11 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                     client.combo(32,0)
                     await until(lambda: room.settings["laps"]==1,"one lap")
                     if fun:
-                        client.click(84)
+                        assert all(user.IsWindowVisible(client.control(i)) for i in (85,86,22))
                         for ident,name in ((85,"unlimited_mines"),(86,"unlimited_turbo")):
                             client.click(ident)
                             await until(lambda:room.settings[name]==1,"fun setting")
                         capture(client.hwnd,ROOT/"build/native-fun.png")
-                        client.click(43)
                     if screenshot:
                         await asyncio.sleep(.2)
                         capture(client.hwnd, screenshot)
@@ -354,7 +357,7 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 user.SendMessageW(camera,0x104,13,1<<29)
                 assert user.GetWindowLongW(camera,-16)==style
                 print("PASS classic and enhanced cameras in one race, widescreen fullscreen and saved preferences.",flush=True)
-            if count == 1:
+            if count == 1 and check_fullscreen:
                 style=user.GetWindowLongW(cameras[0],-16)
                 print("Network window paint FPS:",paint_fps(cameras[0]),flush=True)
                 user.SendMessageW(cameras[0],0x104,13,1<<29)
@@ -389,7 +392,7 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                     assert hub.db.profile(bot["name"])["races"] == int(not fun)
                 if fun:
                     assert not hub.db.career.news()["stories"] and not hub.db.leaders(1,0)["laps"]
-                    print("PASS native Fun finish, cursor, turbo+mine in both key orders, no human or bot stats.",flush=True)
+                    print("PASS inline Fun settings, finish, no human or bot stats.",flush=True)
                     return
                 capture(client.hwnd, ROOT/"build/native-results.png")
                 client.click(43)
@@ -592,9 +595,9 @@ async def career_ui(exe):
             capture(first.hwnd,ROOT/"build/native-results.png")
             assert first.caption(43)=="To workshop"
             user.PostMessageW(first.hwnd,0x100,13,0)
-            await until(lambda:user.IsWindowVisible(first.control(109)) or user.IsWindowVisible(first.control(70)),
+            await until(lambda:user.IsWindowVisible(first.control(110)) or user.IsWindowVisible(first.control(70)),
                         "garage or post-race notice")
-            if user.IsWindowVisible(first.control(109)):
+            if user.IsWindowVisible(first.control(110)):
                 capture(first.hwnd,ROOT/"build/native-garage-notice.png")
                 user.PostMessageW(first.hwnd,0x100,13,0)
             await until(lambda:user.IsWindowVisible(first.control(70)),"workshop after race")
@@ -670,6 +673,9 @@ async def directory(exe, screenshot=None):
 
 if __name__=="__main__":
     exe = Path(os.environ.get("DRMP_TEST_CLIENT_EXE", ROOT/"Client/DreeClient.exe"))
+    if "--adversary" in sys.argv:
+        asyncio.run(race(4,False,exe,adversary=True))
+        sys.exit(0)
     if "--offline-results" in sys.argv:
         asyncio.run(offline_results(exe))
         sys.exit(0)
@@ -683,8 +689,8 @@ if __name__=="__main__":
         logging.basicConfig(filename=ROOT/"build/native-career-session.log",level=logging.INFO,filemode="w",encoding="utf-8")
         asyncio.run(career_ui(exe))
         sys.exit(0)
-    if "--fun" in sys.argv:
-        asyncio.run(race(1,False,exe,fun=True))
+    if "--fun" in sys.argv or "--fun-panel" in sys.argv:
+        asyncio.run(race(1,False,exe,fun=True,check_fullscreen="--fun" in sys.argv))
         sys.exit(0)
     if "--wan" in sys.argv:
         asyncio.run(race(2,True,exe,wan=True))

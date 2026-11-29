@@ -2,7 +2,7 @@
 import struct
 from shutil import copyfile
 
-from track_previews import decode_image, menu_entries
+from track_previews import car_tiles, decode_image, menu_entries
 
 
 def build_menu_resource(root):
@@ -53,6 +53,5 @@ def write_menu_art(runtime, folder):
     dib = struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 8, 0, len(pixels), 0, 0, 256, 0)
     bitmap = folder / "menu.bmp"
     bitmap.write_bytes(header + dib + palette + pixels)
-    cars=decode_image(menu["CARRES.BPK"],6*4*100*52)
-    mask=bytes(cars[model*4*5200+(y*4//3)*100+x*4//3] for model in range(6) for y in range(39) for x in range(75))
+    mask = b"".join(car_tiles(runtime, menu))
     (folder/"car-mask.bin").write_bytes(mask)

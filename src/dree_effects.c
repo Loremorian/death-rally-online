@@ -209,6 +209,12 @@ void drmp_pedestrian_hit(int driver) {
     }
 }
 
+int drmp_engine_sample(void) {
+    int model = raceParticipant2[drmp_listener()].carType;
+    /* GEN-EFE has six engine loops. The sample after Deliverator is a voice. */
+    return model == 6 ? GEN_EFE_DELIVERATOR : GEN_EFE_KUPLA + model;
+}
+
 void drmp_engine_pitch(void) {
     int i = drmp_listener();
     RaceParticipantIngame *car = &raceParticipantIngame[i];

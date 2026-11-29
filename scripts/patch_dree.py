@@ -366,6 +366,50 @@ def patch_enhanced_graphics():
             "drmp_enhanced_graphics && a7")
 
 
+def patch_adversary_grid():
+    # Dree normally assigns SPECIAL to slot zero in a two-car story race.
+    # The common physics tables contain only the six showroom cars.
+    replace("dr.c", "v6 = raceParticipant[indexRaceParticipantt].carType + 2 * v5;",
+            "int model = raceParticipant[indexRaceParticipantt].carType;\n"
+            "      int tableModel = model == 6 ? 5 : model;\n"
+            "      v6 = tableModel + 2 * v5;", "int tableModel =")
+    replace("dr.c", "arrayv29[raceParticipant[indexRaceParticipantt].carType]",
+            "arrayv29[tableModel]", "arrayv29[tableModel]")
+    replace("dr.c", "    //  v0 += 148;", """    if (drmp_quickrace_active && model == 6) {
+        /* Armed medium-difficulty boss. In the duel, handling and armour
+           reference the human opponent (difficulty 3, base engine here). */
+        RaceParticipant2 *boss = &raceParticipant2[indexRaceParticipantt];
+        boss->efectiveEngine_4A6884 = boss->efectiveEngineBackup_4A6888 = 4.6f;
+        boss->efectiveTire_4A688C = 0;
+        boss->efectiveArmour_4A689C = arrayv59[6 * 3 + 5] + arrayv35[5 * 3 + 4];
+        boss->steeringCapacity_4A6894 = 3.75 / arrayv79[6 * 3 + 1];
+        boss->carSize_4A6890 = 10.5f;
+        boss->weaponsNumber_4A68DC = 2;
+        boss->weaponPosition_4A68E4[0] = 30;
+        boss->weaponPosition_4A68E4[1] = -30;
+        boss->weaponStrength_4A68F4[0] = boss->weaponStrength_4A68F4[1] = 19;
+        boss->weaponFlameType[0] = boss->weaponFlameType[1] = 4;
+      }
+    //  v0 += 148;""", "RaceParticipant2 *boss")
+    replace("dr.c", "raceParticipant2[0].carType == 6 && !isMultiplayerGame",
+            "!drmp_quickrace_active && raceParticipant2[0].carType == 6 && !isMultiplayerGame",
+            "!drmp_quickrace_active && raceParticipant2[0].carType == 6")
+    replace("dr.c", "raceParticipant2[0].carType != 6",
+            "(drmp_quickrace_active || raceParticipant2[0].carType != 6)",
+            "drmp_quickrace_active || raceParticipant2[0].carType != 6", count=4)
+    replace("dr.c", "circuits[raceFilePrefix_45EA50[2]-'1']",
+            "raceFilePrefix_45EA50[2]=='0' ? \"Adversary\" : circuits[raceFilePrefix_45EA50[2]-'1']",
+            """? "Adversary" : circuits""")
+    # No SPECIAL damage gauge exists in IBFILES. Use the last showroom gauge.
+    replace("dr.c", "int drmp_dree_frame(void);",
+            "int drmp_engine_sample(void);\nint drmp_dree_frame(void);", "int drmp_engine_sample(void);")
+    replace("dr.c", "raceParticipant2[drmp_listener()].carType + 25",
+            "drmp_engine_sample()", "drmp_engine_sample()", count=4)
+    replace("dr.c", 'case DELIVERATOR:\n      extractFromBpa("IBFILES.BPA"',
+            'case 6: /* Adversary dashboard */\n    case DELIVERATOR:\n      extractFromBpa("IBFILES.BPA"',
+            "/* Adversary dashboard */")
+
+
 def main():
     replace("race/powerup.c","v0 = Val;", "v0 = drmp_pickup_value ? drmp_pickup_value : Val;", "v0 = drmp_pickup_value",count=2)
     replace("race/powerup.c","Powerup powerups[16];","extern int drmp_pickup_value;\nPowerup powerups[16];","extern int drmp_pickup_value;")
@@ -511,6 +555,7 @@ def main():
     patch_wide_camera()
     patch_pickup_sound()
     patch_enhanced_graphics()
+    patch_adversary_grid()
 
 
 if __name__ == "__main__":

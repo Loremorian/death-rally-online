@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -10,7 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from drmp.local_race import LocalRace
 from check_service import Service
 
-RUNTIME = ROOT / "Client"
+RUNTIME = Path(os.environ.get("DRMP_TEST_RUNTIME", ROOT / "Client")).resolve()
 
 
 class Driver:
@@ -73,7 +74,7 @@ class Driver:
         await self.writer.wait_closed()
 
 
-async def check(hub, port, count, finish=False, track=1, settings=None):
+async def check(hub, port, count, finish=False, settings=None):
     lobby = None
     drivers = []
     try:
@@ -111,6 +112,7 @@ async def check(hub, port, count, finish=False, track=1, settings=None):
             assert all(s == states[0] for s in states), (tick, states)
             return states[0]["cars"]
         grid = await advance(70)
+        assert len({tuple(car[:2]) for car in grid}) == 4, grid
         idle = await advance(280)
         for i, car in enumerate(idle):
             distance = sum(abs(x-y) for x,y in zip(car[:2],grid[i][:2]))
@@ -142,7 +144,8 @@ async def check(hub, port, count, finish=False, track=1, settings=None):
                     d.poll()
                 await asyncio.sleep(.002)
             assert all(d.result == drivers[0].result for d in drivers)
-        print(f"PASS TR{track} {count} clients + {4-count} bots, tick {race.tick}, "
+        print(f"PASS track {race.match['settings']['track']} model {race.match['settings']['car']}, "
+              f"{count} clients + {4-count} bots, tick {race.tick}, "
               f"{len(drivers[0].checks)} matching checkpoints, distinct local cameras, "
               f"{drivers[0].tick_bytes/race.tick:.0f} TCP payload bytes/tick per client"
               + (", finish received" if finish else ""), flush=True)
@@ -156,7 +159,13 @@ async def main():
     hub=Service(countdown=.05,laps=1)
     port=await hub.listen(port=0)
     try:
-        if "--finish" in sys.argv:
+        if "--adversary" in sys.argv:
+            settings = dict(track=10, laps=1, car=6, engine=0, tire=0, armour=0,
+                            mines=1, spikes=1, bot_car=6)
+            for count in (4, 2, 1):
+                # Three bots can complete the race when the test drivers park.
+                await asyncio.wait_for(check(hub, port, count, finish=count == 1, settings=settings), 180)
+        elif "--finish" in sys.argv:
             await asyncio.wait_for(check(hub,port,1,finish=True),220)
         else:
             settings=dict(track=1,laps=1,car=0,engine=0,tire=0,armour=0,mines=1,spikes=1,bot_car=2)
