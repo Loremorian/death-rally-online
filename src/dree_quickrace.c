@@ -194,10 +194,6 @@ int drmp_dree_quickrace(void) {
             p->engine = engine;
             p->tire = tire;
             p->armour = armour;
-            if (loadouts_by_slot[i][0]>=0) {
-                int *d=loadouts_by_slot[i];
-                p->carType=d[0]; p->engine=d[1]; p->tire=d[2]; p->armour=d[3]; p->damage=d[4];
-            }
         } else {
             int model = bot_cars[i - (drmp_humans ? drmp_humans : 1)];
             p->carType = model >= 0 ? model : bot_car >= 0 ? bot_car : car;
@@ -208,6 +204,10 @@ int drmp_dree_quickrace(void) {
             p->engine = loadouts[rival][0] % cars[p->carType].engineUpgrades;
             p->tire = loadouts[rival][1] % cars[p->carType].tireUpgrades;
             p->armour = loadouts[rival][2] % cars[p->carType].armourUpgrades;
+        }
+        if (loadouts_by_slot[i][0]>=0) {
+            int *d=loadouts_by_slot[i];
+            p->carType=d[0]; p->engine=d[1]; p->tire=d[2]; p->armour=d[3]; p->damage=d[4];
         }
         p->useWeapons = 1;
         p->mines = (mines || drmp_unlimited_mines) ? 8 : 0;

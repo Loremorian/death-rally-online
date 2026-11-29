@@ -179,7 +179,7 @@ async def check_turbo_and_mine(hwnd,race):
         assert user.GetKeyboardLayout(user.GetWindowThreadProcessId(hwnd,None))==layout
 
 
-async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False,adversary=False,check_fullscreen=True):
+async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False,adversary=False,random_grid=False,check_fullscreen=True):
     manifest = json.loads((exe.parent/"assets.json").read_text())
     hub = Service(countdown=.1,assets=manifest["sha256"])
     clients = []
@@ -271,12 +271,27 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                             client.click(ident)
                             await until(lambda:room.settings[name]==1,"fun setting")
                         capture(client.hwnd,ROOT/"build/native-fun.png")
+                    if random_grid:
+                        client.click(87)
+                        await until(lambda:room.settings.get("random_grid")==1,"Random loadout")
+                        assert not user.IsWindowVisible(client.control(126))
+                        assert not user.IsWindowEnabled(client.control(85))
+                        client.click(86)
+                        await until(lambda:room.room_type=="Arcade-random-fun","combined room type")
+                        client.click(86)
+                        await until(lambda:room.room_type=="Arcade-random","ranked random room")
                     if screenshot:
                         await asyncio.sleep(.2)
                         capture(client.hwnd, screenshot)
                 else:
                     client.text(15,"absent")
                     assert client.count(16)==0
+                    if random_grid:
+                        client.text(15,"arcade-random")
+                        await until(lambda:client.count(16)==1,"live random room type")
+                        row=c.create_unicode_buffer(256)
+                        user.SendMessageW(client.control(16),0x189,0,c.addressof(row))
+                        assert row.value.startswith("[Arcade-random] "),row.value
                     client.text(15,"night")
                     await until(lambda: client.count(16)==1, "matching room")
                     client.click(17)
@@ -329,7 +344,10 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
             assert len(current.match["slots"])==4
             assert sum(s["kind"]=="bot" for s in current.match["slots"])==4-count
             bot_grid = [s for s in current.match["slots"] if s["kind"] == "bot"]
-            if bot_grid:
+            if random_grid:
+                models = [s["loadout"]["car"] for s in current.match["slots"]]
+                assert all(m in range(6) and abs(m-models[0]) <= 1 for m in models)
+            elif bot_grid:
                 assert [RIVAL_MODELS[s["rival"]] for s in bot_grid] == [2] + [1]*(len(bot_grid)-1), current.match
             assert current.match["slots"][0]["avatar"] == 6
             print(f"{count} drivers synchronised, all native cameras accepted input",flush=True)
@@ -555,11 +573,22 @@ async def career_ui(exe):
             assert not user.IsWindowVisible(friend.control(90+tier))
             first.click(90+tier)
             await until(lambda:not meet.heats[tier].signups,"cleared selected heat")
+            players_first = "--players-first" in sys.argv
+            if players_first:
+                first.click(88)
+                await until(lambda:meet.players_first and not any(h.signups for h in meet.heats),"reserved human places")
+                assert not user.IsWindowEnabled(friend.control(88))
             capture(first.hwnd,ROOT/"build/native-career-board.png")
             for key in (0x27,0x25,13): user.PostMessageW(friend.hwnd,0x100,key,0)
             await until(lambda:friend.name in [p.name for p in meet.heats[0].players.values()],"guest signed up")
             user.PostMessageW(first.hwnd,0x100,13,0)
             lane=meet.heats[0]
+            if players_first:
+                await until(lambda:len(lane.players)==2 and user.IsWindowVisible(first.control(22)),"both people signed up")
+                friend.click(22)
+                await until(lambda:hub.online[friend.name].ready,"guest ready")
+                assert lane.race is None and not lane.signups
+                first.click(22)
             race=await until(lambda:lane.race,"career engine start")
             assert race.match["settings"]["laps"]==4
             assert not user.IsWindowVisible(first.control(22)) and not user.IsWindowVisible(first.control(23))
@@ -585,6 +614,9 @@ async def career_ui(exe):
             first.click(75)
             await until(lambda:user.IsWindowVisible(first.control(76)),"next signup board")
             first.click(76)
+            if players_first:
+                await until(lambda:lane.state=="boarding" and user.IsWindowVisible(first.control(22)),"solo signup")
+                first.click(22)
             current=await until(lambda:lane.race,"next race")
             await until(lambda:lane.race is None,"natural career finish",360)
             if current.error or current.damage is None:
@@ -673,6 +705,9 @@ async def directory(exe, screenshot=None):
 
 if __name__=="__main__":
     exe = Path(os.environ.get("DRMP_TEST_CLIENT_EXE", ROOT/"Client/DreeClient.exe"))
+    if "--random-grid" in sys.argv:
+        asyncio.run(race(2,False,exe,random_grid=True))
+        sys.exit(0)
     if "--adversary" in sys.argv:
         asyncio.run(race(4,False,exe,adversary=True))
         sys.exit(0)

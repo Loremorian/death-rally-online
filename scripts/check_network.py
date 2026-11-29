@@ -100,7 +100,14 @@ async def check(hub, port, count, finish=False, settings=None):
                 d.poll()
             await asyncio.sleep(.002)
         race = lobby.race
-        if settings:
+        if settings and settings.get("random_grid"):
+            slots = race.match["slots"]
+            assert all("loadout" not in player for player in lobby.roster()["players"])
+            host_model = slots[0]["loadout"]["car"]
+            assert all(0 <= s["loadout"]["car"] <= 5 for s in slots)
+            assert all(abs(s["loadout"]["car"] - host_model) <= 1 for s in slots[1:])
+            assert all(set(s["supplies"]) <= {"mines", "spikes"} for s in slots)
+        elif settings:
             assert all(race.match["settings"][k] == v for k, v in settings.items())
         assert [s["kind"] for s in race.match["slots"]] == ["human"]*count + ["bot"]*(4-count)
         async def advance(tick):
@@ -159,7 +166,11 @@ async def main():
     hub=Service(countdown=.05,laps=1)
     port=await hub.listen(port=0)
     try:
-        if "--adversary" in sys.argv:
+        if "--random-grid" in sys.argv:
+            settings = dict(track=1, laps=1, car=6, engine=0, tire=0, armour=0, random_grid=1)
+            for count in (2, 4, 1):
+                await asyncio.wait_for(check(hub, port, count, finish=count == 1, settings=settings), 180)
+        elif "--adversary" in sys.argv:
             settings = dict(track=10, laps=1, car=6, engine=0, tire=0, armour=0,
                             mines=1, spikes=1, bot_car=6)
             for count in (4, 2, 1):

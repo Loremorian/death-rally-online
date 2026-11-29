@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 
 from .race import Race
-from .settings import CARS, TRACKS, PAINTS, RIVALS, RIVAL_MODELS, draw_grid, grid_colors, validate
+from .settings import CARS, TRACKS, PAINTS, RIVALS, RIVAL_MODELS, draw_grid, draw_random_grid, grid_colors, validate
 from .career import TRACK_POOLS, PRIZES, PICKUP_VALUE
 
 log = logging.getLogger("drmp.room")
@@ -69,15 +69,27 @@ class Room:
         for player in self.players.values():
             self.send(player.writer, message)
 
+    @property
+    def room_type(self):
+        if self.mode == "career":
+            return "Career"
+        name = "Arcade"
+        if self.settings.get("random_grid"):
+            name += "-random"
+        if self.settings.get("unlimited_mines") or self.settings.get("unlimited_turbo"):
+            name += "-fun"
+        return name
+
     def roster(self):
         drivers = [dict(id=p.id,name=p.name,ready=p.ready,color=p.color,avatar=p.avatar,paint=p.paint)
                    for p in self.players.values()]
         if self.mode=="career":
             for driver in drivers:
                 driver["loadout"] = self.hub.db.career.active(driver["name"])
-        return {"type": "lobby", "room": self.id, "title": self.title, "bot_names": [f"Бот {i+1}" for i in range(4-len(self.players))], "state": self.state, "host": self.host_id,
+        return {"type": "lobby", "room": self.id, "room_type": self.room_type, "title": self.title, "bot_names": [f"Бот {i+1}" for i in range(4-len(self.players))], "state": self.state, "host": self.host_id,
                 "players": drivers, "mode":self.mode, "tier":self.tier,"signed":[RIVALS[i] for i in self.signups] if self.meet else [],
                 "tracks":TRACK_POOLS[self.tier] if self.mode=="career" else list(range(1, len(TRACKS) + 1)),
+                "players_first":bool(self.meet and self.meet.players_first),
                 "meet_host": next(iter(self.meet.players),None) if self.meet else None,
                 "prizes": PRIZES[self.tier], "rematch":self.mode == "arcade" and self.previous is not None,
                 "bots": 4 - len(self.players), "settings": self.settings,
@@ -114,14 +126,17 @@ class Room:
                 return
             slots = [{"slot": i, "kind": "human", "id": p.id, "name": p.name, "avatar": p.avatar, "paint":p.paint}
                      for i, p in enumerate(self.players.values())]
+            random_grid = self.mode == "arcade" and self.settings.get("random_grid")
             if self.meet:
                 cfg = dict(self.settings)
                 for s in slots:
                     s["loadout"] = self.hub.db.career.active(s["name"])
                 rivals = self.meet.grid(self)
+            elif random_grid:
+                cfg, rivals, equipment = draw_random_grid(self.settings, slots, secrets.SystemRandom())
             else:
                 cfg, rivals = draw_grid(self.settings,{p.name for p in self.players.values()},secrets.SystemRandom())
-            if self.previous and self.votes == set(self.players):
+            if not random_grid and self.previous and self.votes == set(self.players):
                 rivals = [s["rival"] for s in self.previous["slots"] if s["kind"]=="bot"]
                 cfg["bot_cars"] = list(self.previous["settings"]["bot_cars"])
             if self.mode=="career":
@@ -129,6 +144,9 @@ class Room:
             self.clear_rematch()
             slots += [dict(slot=i, kind="bot", rival=rival, name=RIVALS[rival])
                       for i, rival in enumerate(rivals, len(slots))]
+            if random_grid:
+                for slot, gear in zip(slots, equipment):
+                    slot.update(gear)
             if self.meet:
                 self.apply_supplies(slots)
             for slot, color in zip(slots, grid_colors([p.color for p in self.players.values()])):
@@ -201,6 +219,14 @@ class Room:
 
     def action(self, player, message):
         kind = message.get("type")
+        if self.meet and self.meet.players_first and kind == "ready" and self.state == "boarding":
+            if type(message.get("value")) is not bool:
+                raise ValueError("ready.value must be boolean")
+            player.ready = message["value"]
+            if self.all_ready():
+                self.meet.launch(self)
+            self.broadcast(self.roster())
+            return
         if self.meet and kind in ("settings", "ready", "start"):
             raise ValueError("В карьере условия заезда задаёт лига. Запись сразу запускает гонку.")
         if kind == "ping":
@@ -239,6 +265,8 @@ class Room:
             if self.state != "waiting":
                 raise ValueError("Настройки доступны до старта.")
             changes = validate(message.get("settings"))
+            if self.mode != "arcade" and changes.get("random_grid"):
+                raise ValueError("Random доступен только в аркаде.")
             seq = message.get("seq")
             self.settings_ack = [player.id,seq] if type(seq) is int and 1 <= seq <= 2147483647 else None
             updated = {**changes, "weapons": self.settings["weapons"]}

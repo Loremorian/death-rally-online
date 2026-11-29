@@ -176,6 +176,50 @@ class CareerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(career.stats(0)["wreck"],("ACE",2))
         self.assertEqual(career.stats(0)["races"],4)
 
+    async def test_players_first_leagues_start_independently(self):
+        hub = Service(countdown=0, assets="a"*64)
+        port = await hub.listen(port=0)
+        writers = []
+        try:
+            for name in ("HOST1", "RACER2", "RACER3", "RACER4"):
+                _, writer, _ = await hub.client(port, name, "a"*64, enter=False)
+                writers.append(writer)
+            host, guest, other, fourth = hub.online.values()
+            hub.action(host, dict(type="create", mode="career"))
+            meet = hub.visitors[host.id]
+            for p in (guest, other, fourth):
+                hub.action(p, dict(type="join", room=meet.id))
+            meet.recruit(1, target=meet.heats[0])
+            with self.assertRaises(ValueError):
+                hub.action(guest, dict(type="players_first", value=True))
+            hub.action(host, dict(type="players_first", value=True))
+            self.assertFalse(any(heat.signups for heat in meet.heats))
+            self.assertFalse(meet.recruit(1))
+            with self.assertRaises(ValueError):
+                hub.action(host, dict(type="start_round", tier=0))
+            for p,tier in ((host,0),(guest,0),(other,1),(fourth,1)):
+                hub.action(p, dict(type="heat",tier=tier))
+            hub.action(host, dict(type="ready",value=True))
+            hub.action(host, dict(type="ready",value=False))
+            hub.action(other, dict(type="ready",value=True))
+            self.assertEqual([h.state for h in meet.heats],["boarding","boarding","waiting"])
+            hub.action(fourth, dict(type="ready",value=True))
+            async with asyncio.timeout(2):
+                while not meet.heats[1].race: await asyncio.sleep(.01)
+            self.assertEqual(len(meet.heats[1].signups),2)
+            self.assertIsNone(meet.heats[0].race)
+            hub.action(guest, dict(type="ready",value=True))
+            self.assertFalse(host.ready)
+            hub.action(host, dict(type="board"))
+            async with asyncio.timeout(2):
+                while not meet.heats[0].race: await asyncio.sleep(.01)
+            self.assertEqual(len(meet.heats[0].signups),3)
+            self.assertIsNone(meet.heats[2].race)
+        finally:
+            for writer in writers: writer.close()
+            await asyncio.gather(*(writer.wait_closed() for writer in writers),return_exceptions=True)
+            await hub.close()
+
     async def test_signup_deadline_and_single_driver_departure(self):
         hub=Service(countdown=20,assets="a"*64)
         port=await hub.listen(port=0)

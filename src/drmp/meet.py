@@ -13,6 +13,7 @@ class Meet:
         self.players={}
         self.random=secrets.SystemRandom()
         self.heats=[]
+        self.players_first=False
         chosen=set()
         for tier,pool in enumerate(TRACK_POOLS):
             track=self.random.choice([t for t in pool if t not in chosen])
@@ -28,6 +29,7 @@ class Meet:
     def recruit(self, divisor=300, *, target=None):
         # DOS ___3079ch / Dree addParticipantToRace: roll, choose a heat,
         # then sample a class-eligible, globally unused career rival.
+        if self.players_first and target is None: return False
         if self.random.randrange(divisor): return False
         available=[h for h in self.heats if h.state=="waiting" and not h.votes and len(h.signups)<3]
         if target is not None: available=[target]
@@ -56,6 +58,22 @@ class Meet:
     def accepts(self,heat):
         return (heat.state=="waiting" and not heat.votes) or (heat.state=="boarding" and len(heat.players)<4)
 
+    def set_players_first(self, player, enabled):
+        if player.id != next(iter(self.players), None) or type(enabled) is not bool:
+            raise ValueError("Настройку ботов меняет админ карьерной комнаты.")
+        if self.players_first == enabled:
+            return
+        self.players_first = enabled
+        for heat in self.heats:
+            if heat.state in ("waiting", "boarding"):
+                if enabled:
+                    heat.signups.clear()
+                if heat.state == "boarding":
+                    for driver in heat.players.values():
+                        driver.ready = not enabled
+                    heat.broadcast(heat.roster())
+        self.notify()
+
     def clear_bots(self,player,tier):
         if player.id!=next(iter(self.players),None):
             raise ValueError("Только админ комнаты может сбросить заезд.")
@@ -81,7 +99,7 @@ class Meet:
                 self.launch(heat)
 
     def packet(self):
-        return dict(type="meet",host=next(iter(self.players),None),id=self.id,title=self.title,heats=[
+        return dict(type="meet",players_first=self.players_first,host=next(iter(self.players),None),id=self.id,title=self.title,heats=[
             dict(tier=h.tier,track=h.settings["track"],state=h.state,open=self.accepts(h),laps=h.settings["laps"],
                  purse=PRIZES[h.tier][0],
                  humans=[p.name for p in h.players.values()] if h.state!="waiting" else [],
@@ -132,7 +150,7 @@ class Meet:
         used={other.color for other in heat.players.values()}
         if p.color in used: p.color=next(i for i in range(len(PAINTS)) if i not in used)
         heat.players[p.id]=p
-        p.ready=True
+        p.ready=not self.players_first
         if paint is not None: p.paint=paint
         heat.asset_hash=p.assets
         self.hub.members[p.id]=heat

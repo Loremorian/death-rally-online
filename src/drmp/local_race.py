@@ -59,9 +59,9 @@ class LocalRace:
             for i, entrant in enumerate(match["slots"]):
                 equipment=sum(bit for key,bit in (("mines",1),("spikes",2),("rocket",4)) if key in entrant.get("supplies",()))
                 drivers.extend(["--equipment",str(i),str(equipment),str(entrant.get("sabotage_damage",0))])
-            for i, human in enumerate(humans):
-                if "loadout" in human:
-                    d=human["loadout"]
+            for i, entrant in enumerate(match["slots"]):
+                if "loadout" in entrant:
+                    d=entrant["loadout"]
                     drivers.extend(["--driver",str(i),*(str(d[k]) for k in ("car",*UPGRADES,"damage"))])
             self.process = subprocess.Popen([str(runtime / "DreeRally.exe"), "-window", "-gl",
                 "--quick-race", *race_args(cfg), "--paints", *paints, *drivers,

@@ -70,9 +70,9 @@ class Server:
 
     def directory(self):
         rows=[dict(id=r.id,title=r.title,state=r.state,players=len(r.players),track=r.settings["track"],
-                   mode=r.mode) for r in self.rooms.values() if r.state=="waiting"]
+                   mode=r.mode,room_type=r.room_type) for r in self.rooms.values() if r.state=="waiting"]
         rows.extend(dict(id=m.id,title=m.title,state="waiting",players=len(m.players),track=m.heats[0].settings["track"],
-                         mode="career") for m in self.meets.values() if len(m.players)<12 and
+                         mode="career",room_type="Career") for m in self.meets.values() if len(m.players)<12 and
                     any(m.accepts(h) for h in m.heats))
         return dict(type="rooms",rooms=rows)
 
@@ -121,8 +121,9 @@ class Server:
             room.players.pop(p.id)
             room.state = "boarding" if boarding and room.players else "waiting"
             for remaining in room.players.values():
-                remaining.ready = boarding
-            if departing and room.players:
+                if not (boarding and room.meet.players_first):
+                    remaining.ready = boarding
+            if room.players and (departing or (boarding and room.meet.players_first and room.all_ready())):
                 room.meet.launch(room)
             if not room.players and room.meet is None:
                 self.rooms.pop(room.id,None)
@@ -185,12 +186,16 @@ class Server:
             Room.send(p.writer, {"type":"avatar", "avatar":p.avatar})
             if room:
                 room.broadcast(room.roster())
+        elif kind=="players_first" and p.id in self.visitors:
+            self.visitors[p.id].set_players_first(p,msg.get("value"))
         elif kind=="clear_bots" and p.id in self.visitors:
             self.visitors[p.id].clear_bots(p,msg.get("tier"))
         elif kind=="start_round" and p.id in self.visitors:
             meet=self.visitors[p.id]
             if p.id!=next(iter(meet.players),None):
                 raise ValueError("Только админ комнаты может начать заезды.")
+            if meet.players_first:
+                raise ValueError("Каждый участник подтверждает готовность в своей лиге.")
             if not room:
                 meet.signup(p,msg.get("tier"),msg.get("track"),msg.get("paint"))
             elif room.state!="boarding":

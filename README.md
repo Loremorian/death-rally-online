@@ -22,6 +22,8 @@ Race your friends and the original Death Rally drivers on nine classic tracks pl
 
 **Arcade.** Pick the circuit, laps, car and upgrades. Mix bot models, enable mines or a spiked bumper. Unlimited boost and mines are available for unranked races.
 
+**Random loadout.** The host draws one of the six standard cars. Every other driver gets the same model or one class above or below, with independent upgrades, mines and spikes revealed at the start.
+
 **Career.** Start with a Vagabond and $100, choose a league, race for prize money and spend it on repairs, upgrades or another car. Watch the classic drivers sign up before committing. Different leagues in the same room can race at the same time.
 
 **The paddock.** Human and classic drivers share the win leaderboard and track records by car. The lobby also has driver profiles, portraits, post-race results and a newspaper.

@@ -50,7 +50,7 @@ enum Id {
     SameCars = 53,
     ChoosePortrait, AvatarFirst,
     GarageTab=65, PaperTab, ServerStats, RoomType, BuyCar, DriveCar, RepairCar, PartFirst,
-    ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, InfiniteMines=85, InfiniteTurbo,
+    ReturnBoard=75, HeatFirst, Rematch=80, NewsPrev, NewsNext, PaintSlider, InfiniteMines=85, InfiniteTurbo, RandomGrid, PlayersFirst,
     ClearBotsFirst=90, RegisteredCount=93, MarketButton, SupplyFirst, RoundStart=99, GarageAck=110,
     TrackFirst = 100,
     CarFirst = 120,
@@ -328,6 +328,9 @@ class Client {
             for (auto name : cars)
                 item(id, name);
         }
+        captions[RandomGrid]=L"Случайный комплект";
+        add(RandomGrid,L"BUTTON",captions[RandomGrid].c_str(),BS_AUTOCHECKBOX);
+        SetWindowTheme(h(RandomGrid),L"",L"");
         button(Mines, L"Мины");
         button(Spikes, L"Шипастый бампер");
         for(int id:{InfiniteMines,InfiniteTurbo}) {
@@ -402,11 +405,16 @@ class Client {
         select(Laps, val("laps") - 1);
         select(Mode, cfg["bot_mode"].string_value() == "dree");
         select(BotCar, val("bot_car") + 1);
+        check(RandomGrid, cfg.count("random_grid") && val("random_grid"));
         check(SameCars, cfg.count("bot_same") && val("bot_same") == 1);
         check(InfiniteMines,cfg.count("unlimited_mines") && val("unlimited_mines"));
         check(InfiniteTurbo,cfg.count("unlimited_turbo") && val("unlimited_turbo"));
         for (int i = 0; i < 3; ++i)
             select(BotFirst + i, cfg["bot_cars"][i].int_value() + 1);
+    }
+    static wstring roomType(const J &room) {
+        if (room["room_type"].is_string()) return wide(room["room_type"].string_value());
+        return room["mode"].string_value()=="career" ? L"Career" : L"Arcade";
     }
     void updateRooms() {
         int cur = int(SendMessageW(h(Rooms), LB_GETCURSEL, 0, 0));
@@ -421,13 +429,14 @@ class Client {
                 continue;
             auto name = wide(r["title"].string_value());
             auto track = tracks[index_of(r["track"], 1, trackCount) - 1];
-            if (lower(name + L" " + track).find(filter) == wstring::npos)
+            auto type = roomType(r);
+            if (lower(name + L" " + track + L" " + type).find(filter) == wstring::npos)
                 continue;
             if (r["id"].string_value() == prev)
                 chosen = int(visibleRooms.size());
             visibleRooms.push_back(r);
             bool career=r["mode"].string_value()=="career";
-            wstring row = wstring(career ? L"[Career] " : L"[Arcade] ") + name + L" " + std::to_wstring(r["players"].int_value()) + (career?L"/12":L"/4");
+            wstring row = L"[" + type + L"] " + name + L" " + std::to_wstring(r["players"].int_value()) + (career?L"/12":L"/4");
             SendMessageW(h(Rooms), LB_ADDSTRING, 0, (LPARAM)row.c_str());
         }
         if (!visibleRooms.empty()) {
@@ -590,8 +599,16 @@ class Client {
             text(292, 84, 380, 30, language.tr(L"Трасса"), 2);
             for (int i = 0; i < trackCount; ++i)
                 place(TrackFirst + i, 292 + 100 * (i % 4), 118 + 70 * (i / 4), 95, 66);
-            text(292, 329, 380, 32, language.tr(L"Машина"), 2);
-            for (int i = 0; i < modelCount; ++i)
+            bool arcade = joined() && !careerRoom();
+            bool randomGrid = arcade && checked(RandomGrid);
+            if (arcade) {
+                place(RandomGrid,455,329,232,30);
+                enable(RandomGrid,editable());
+            }
+            if (randomGrid)
+                text(292,374,395,76,language.tr(L"Машины и оснащение откроются на старте."),1,gold,DT_WORDBREAK);
+            text(292, 329, 158, 32, language.tr(L"Машина"), 2);
+            for (int i = 0; i < modelCount && !randomGrid; ++i)
                 place(CarFirst + i, 292 + 100 * (i % 4), 363 + 53 * (i / 4), 95, 50);
             text(292, 555, 250, 20, language.tr(L"Цвет кузова"), 1, muted);
             place(PaintSlider,292,582,247,26);
@@ -600,27 +617,28 @@ class Client {
             place(ChoosePortrait,625,551,62,62);
             enable(ChoosePortrait,!connecting && (!online() || serverPortraits) && (!joined() || waiting()));
             text(733, 84, 258, 30, joined() ? wide(room["title"].string_value()) : language.tr(L"Настройки заезда"), 2);
+            if (joined()) text(733,111,258,16,L"[" + roomType(room) + L"]",1,gold);
             text(733, 128, 121, 18, language.tr(L"Круги"), 1, muted);
             text(854, 128, 137, 18, language.tr(L"Механика ботов"), 1, muted);
             place(Laps, 733, 151, 104, 250);
             place(Mode, 847, 151, 148, 190);
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3 && !randomGrid; ++i) {
                 const wchar_t *name[] = {L"Мотор", L"Шины", L"Броня"};
                 text(733 + 89 * i, 197, 82, 18, language.tr(name[i]), 1, muted);
                 place(Motor + i, 733 + 89 * i, 221, 82, 170);
             }
-            text(733, 266, 220, 18, language.tr(L"Оснащение"), 1, muted);
+            if (!randomGrid) text(733, 266, 220, 18, language.tr(L"Оснащение"), 1, muted);
             panels.push_back({292,473,395,77});
             text(304,479,368,24,funRace() ? language.tr(L"Fun · вне зачёта") : L"Fun",1,gold);
             place(InfiniteMines,304,508,179,29);
             place(InfiniteTurbo,485,508,192,29);
-            enable(InfiniteMines,editable());
+            enable(InfiniteMines,editable() && !randomGrid);
             enable(InfiniteTurbo,editable());
-            place(Mines, 733, 290, 83, 30);
-            place(Spikes, 823, 290, 172, 30);
+            if (!randomGrid) place(Mines, 733, 290, 83, 30);
+            if (!randomGrid) place(Spikes, 823, 290, 172, 30);
             text(733, 337, 254, 30, language.tr(joined() ? L"Состав заезда" : L"Машины ботов"), 2);
-            place(SameCars, 733, 373, 123, 27);
-            place(BotCar, 858, 373, 137, 180);
+            if (!randomGrid) place(SameCars, 733, 373, 123, 27);
+            if (!randomGrid) place(BotCar, 858, 373, 137, 180);
             int row = 0;
             for (auto &p : room["players"].array_items()) {
                 auto name = wide(p["name"].string_value());
@@ -634,7 +652,7 @@ class Client {
             for (int i = 0; i < std::min(count, 3); ++i, ++row) {
                 auto name = language.tr(L"Бот") + L" " + std::to_wstring(i+1);
                 text(733, 409 + row * 35, 123, 27, name, 1, muted);
-                place(BotFirst + i, 858, 409 + row * 35, 137, 180);
+                if (!randomGrid) place(BotFirst + i, 858, 409 + row * 35, 137, 180);
             }
             if (joined()) {
                 place(Ready, 733, 561, 118, 33);
@@ -650,7 +668,7 @@ class Client {
             } else {
                 place(Solo, 733, 565, 262, 38);
             }
-            enable(Solo, !connecting && !engine && (!joined() || waiting()));
+            enable(Solo, !randomGrid && !connecting && !engine && (!joined() || waiting()));
             for (int id : std::initializer_list<int>{Laps, Mode, Motor, Tires, Armour, Mines, Spikes, SameCars})
                 enable(id, editable());
             for (int id : {int(BotCar), int(BotFirst), int(BotFirst)+1, int(BotFirst)+2})
@@ -1172,7 +1190,10 @@ class Client {
         }
         if (!editable())
             return;
-        if (id == SameCars)
+        if (id == RandomGrid && joined() && !careerRoom()) {
+            cfg["random_grid"] = int(checked(RandomGrid));
+            if (checked(RandomGrid)) cfg["unlimited_mines"] = 0;
+        } else if (id == SameCars)
             cfg["bot_same"] = int(checked(SameCars));
         else if(id==InfiniteMines || id==InfiniteTurbo)
             cfg[id==InfiniteMines?"unlimited_mines":"unlimited_turbo"]=int(checked(id));
@@ -1338,7 +1359,7 @@ class Client {
             }
             if (entering && careerRoom()) {
                 page=Page::Race;
-                notice=m["state"].string_value()=="boarding"?L"Ожидаем старта админа.":L"Загрузка трассы…";
+                notice=m["state"].string_value()=="boarding"?(m["players_first"].bool_value()?L"Подтвердите готовность в своей лиге.":L"Ожидаем старта админа."):L"Загрузка трассы…";
             } else if (entering)
                 notice = L"Вы в комнате «" + wide(m["title"].string_value()) +
                          L"». Когда будете готовы, нажмите «Готов».";

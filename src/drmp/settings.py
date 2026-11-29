@@ -41,6 +41,25 @@ def draw_grid(settings, names, rng):
     return cfg, select_rivals(cfg, names, priority)
 
 
+def draw_random_grid(settings, human_slots, rng):
+    # Only the six shop models have per-part upgrades. Draw once per match.
+    pool = sorted(set(RIVAL_MODELS))
+    host_model = rng.choice(pool)
+    nearby = [model for model in pool if abs(model - host_model) <= 1]
+    models = [host_model] + [rng.choice(nearby) for _ in range(3)]
+    bots = models[len(human_slots):]
+    cfg = dict(settings, car=host_model, engine=0, tire=0, armour=0, mines=0, spikes=0,
+               bot_car=-1, bot_cars=bots + [-1] * (3 - len(bots)))
+    cfg.pop("bot_same", None)
+    rivals = select_rivals(cfg, {s["name"] for s in human_slots}, rng.sample(range(len(RIVALS)), len(RIVALS)))
+    equipment = []
+    for model in models:
+        parts = {key: rng.randint(0, cap) for key, cap in zip(UPGRADES, LIMITS[model])}
+        equipment.append(dict(loadout=dict(car=model, damage=0, **parts),
+                              supplies=[item for item in ("mines", "spikes") if rng.randrange(2)]))
+    return cfg, rivals, equipment
+
+
 def nickname(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9 _-]{0,9}[A-Za-z0-9])?", value):
         raise ValueError("Ник: 1–11 знаков, латиница и цифры. Внутри можно пробел, дефис и подчёркивание.")
@@ -77,6 +96,12 @@ def validate(settings):
         if type(value) is not int or value not in (0,1):
             raise ValueError("Некорректные настройки Fun.")
         equipment[key]=value
+    random_grid = settings.get("random_grid", 0)
+    if type(random_grid) is not int or random_grid not in (0, 1):
+        raise ValueError("Некорректная настройка Random.")
+    if random_grid:
+        equipment["random_grid"] = 1
+        equipment["unlimited_mines"] = 0
     bot_car = settings.get("bot_car", -1)
     if type(bot_car) is not int or not -1 <= bot_car < len(CARS):
         raise ValueError("Неизвестная машина ботов.")
@@ -96,6 +121,7 @@ def validate(settings):
 def race_args(settings):
     cfg = validate(settings)
     cfg.pop("bot_same", None)
+    cfg.pop("random_grid", None)
     models = cfg.pop("bot_cars")
     args = [arg for key, value in cfg.items() for arg in ("--" + key.replace("_", "-"), str(value))]
     return [*args, "--bot-cars", *map(str,models)]
