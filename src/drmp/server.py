@@ -15,6 +15,7 @@ import time
 from .accounts import Accounts
 from .lan import lan_addresses
 from .race import ROOT, PROTOCOL
+from .replay import Verifier
 from .room import Player, Room
 from .meet import Meet
 from .server_tls import server_context
@@ -38,9 +39,10 @@ class Limits:
 
 
 class Server:
-    def __init__(self, db, tls, *, assets=None, countdown=0, client_version=None, **defaults):
+    def __init__(self, db, tls, *, assets=None, countdown=0, client_version=None, verifier=None, **defaults):
         self.db, self.tls, self.assets = db, tls, assets
         self.client_version = client_version
+        self.verifier = verifier
         self.defaults = dict(defaults, countdown=countdown, assets=assets)
         self.rooms, self.members, self.online = {}, {}, {}
         self.meets, self.visitors = {}, {}
@@ -258,11 +260,22 @@ class Server:
         else:
             raise ValueError("Сначала выберите комнату.")
 
-    def record(self, room, race, cars):
-        receipts = self.db.finish(race.match,cars,race.laps,race.damage,race.cash_units,race.progress)
+    async def record(self, room, race, cars):
+        cfg = race.match["settings"]
+        if cfg.get("unlimited_mines") or cfg.get("unlimited_turbo"):
+            return cars, {}
+        if self.verifier is None:
+            raise RuntimeError("Серверный движок проверки не настроен. Результат не записан.")
+        try:
+            verified = await self.verifier.check(race)
+        except (ValueError, OSError, TimeoutError) as exc:
+            log.warning("verification_failed match=%s reason=%r", race.match["id"], exc)
+            raise RuntimeError("Сервер не подтвердил результат заезда. Начисления отменены.") from exc
+        _, _, cars, _, damage, cash, progress = verified["finish"]
+        receipts = self.db.finish(race.match,cars,verified["best_laps"],damage,cash,progress)
         log.info("finish room=%s match=%s tick=%s human_reports=%d cars=%s laps=%s",
                  room.id,race.match["id"],race.tick,len(race.players),cars,race.laps)
-        return receipts
+        return cars, receipts
 
     async def read(self, reader, timeout):
         data = await asyncio.wait_for(reader.readline(), timeout)
@@ -377,7 +390,11 @@ async def run(args):
     manifest = next((path for path in (ROOT/"assets.json", ROOT/"Client/assets.json", ROOT/"runtime-dree/assets.json")
                      if path.is_file()), ROOT/"assets.json")
     assets=json.loads(manifest.read_text())["sha256"] if manifest.exists() else None
-    hub=Server(Accounts(directory/"players.sqlite3"),tls,assets=assets,client_version=args.client_version,track=args.track,laps=args.laps,
+    runtime = args.race_runtime or next((p for p in (ROOT/"Client",ROOT/"runtime-dree",ROOT.parent/"Client") if (p/"DreeRally.exe").is_file()), None)
+    verifier = Verifier(runtime, args.windows_verifier) if runtime else None
+    if verifier is None:
+        raise ValueError("Укажите --race-runtime с доверенной папкой Client для проверки заездов.")
+    hub=Server(Accounts(directory/"players.sqlite3"),tls,assets=assets,verifier=verifier,client_version=args.client_version,track=args.track,laps=args.laps,
                car=args.car,bot_mode=args.bot_mode)
     port=await hub.listen(args.bind,args.port)
     print(f"DRMP TLS: {args.bind}:{port}",flush=True)
@@ -398,10 +415,16 @@ async def run(args):
 
 
 def main():
+    if "--verify-race" in sys.argv[1:]:
+        from .replay import worker
+        worker()
+        return
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind",default="127.0.0.1")
     parser.add_argument("--port",type=int,default=27960)
+    parser.add_argument("--race-runtime",type=Path,help="Доверенная папка Client с DreeRally.exe и игровыми файлами")
+    parser.add_argument("--windows-verifier",type=Path,help="Linux: Dree-Server.exe этой версии для Wine")
     parser.add_argument("--track",type=int,choices=range(1, len(TRACKS) + 1),default=1)
     parser.add_argument("--laps",type=int,choices=range(1,21),default=4)
     parser.add_argument("--car",type=int,choices=range(len(CARS)),default=0)

@@ -162,7 +162,21 @@ class ResultTests(unittest.IsolatedAsyncioTestCase):
         race.report("RACER",{**report,"type":"done"})
         result=await race.run()
         room=type("TestRoom",(),{"id":"test"})()
-        hub.record(room,race,result)
+        from unittest.mock import AsyncMock
+        with self.assertRaises(RuntimeError):
+            await hub.record(room,race,result)
+        self.assertEqual(db.profile("RACER")["races"],0)
+        hub.verifier = AsyncMock()
+        from drmp.replay import summary
+        hub.verifier.check.side_effect = ValueError("Result mismatch")
+        with self.assertRaises(RuntimeError):
+            await hub.record(room,race,result)
+        self.assertEqual(db.profile("RACER")["races"],0)
+        hub.verifier.check.side_effect = None
+        hub.verifier.check.reset_mock()
+        hub.verifier.check.return_value = summary(race)
+        await hub.record(room,race,result)
+        hub.verifier.check.assert_awaited_once_with(race)
         board=db.leaders(1,0)
         self.assertEqual(board["wins"],[("RACER",1)])
         self.assertEqual(board["laps"],[("RACER",1723-190)])

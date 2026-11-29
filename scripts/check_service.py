@@ -11,6 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"build/server-deps"))
 from drmp.accounts import Accounts
 from drmp.race import PROTOCOL
+from drmp.replay import Verifier
 from drmp.server import Server
 from drmp.server_tls import server_context
 
@@ -20,6 +21,8 @@ class Service(Server):
         self.temp=tempfile.TemporaryDirectory(dir=ROOT/"build")
         path=Path(self.temp.name)
         tls,self.fingerprint=server_context(path)
+        if "verifier" not in settings and sys.platform == "win32" and (ROOT/"Client/DreeRally.exe").is_file():
+            settings["verifier"] = Verifier(ROOT/"Client")
         super().__init__(Accounts(path/"test.sqlite3"),tls,client_version=(ROOT/"VERSION").read_text().strip(),**settings)
 
     async def client(self,port,name,assets,version=PROTOCOL,password="Test password",room=None,enter=True,presence=False,client_version=None):

@@ -10,7 +10,7 @@
 
 ![Fan art of Susie Stock and Nasty Nick after a race](docs/images/susie-nick-poster-final.png)
 
-Race your friends and the original Death Rally drivers on nine classic tracks. Two friends can race two bots, four friends can fill the grid, and a lone driver can take on three familiar rivals.
+Race your friends and the original Death Rally drivers on nine classic tracks plus the Adversary circuit in Arcade. Two friends can race two bots, four friends can fill the grid, and a lone driver can take on three familiar rivals.
 
 ![Career board with classic rivals and their cars](docs/images/career-signup.png)
 
@@ -25,6 +25,8 @@ Race your friends and the original Death Rally drivers on nine classic tracks. T
 **Career.** Start with a Vagabond and $100, choose a league, race for prize money and spend it on repairs, upgrades or another car. Watch the classic drivers sign up before committing. Different leagues in the same room can race at the same time.
 
 **The paddock.** Human and classic drivers share the win leaderboard and track records by car. The lobby also has driver profiles, portraits, post-race results and a newspaper.
+
+In Arcade, race the Adversary car on its home circuit with up to four drivers. Before a ranked finish reaches the leaderboards or a career garage, the server replays the recorded inputs with its own copy of Dree. On a headless Ubuntu server, run the Linux server command in the [server guide](docs/server.md) under `xvfb-run -a` with Wine and a writable Wine prefix.
 
 ### Your childhood rivals are back
 

@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build", prefix="server-package-") a
                 z.write(file, "Server/" + file.relative_to(server).as_posix())
     linux = out / f"{prefix}-Linux.zip"
     with ZipFile(linux, "w", ZIP_DEFLATED) as z:
-        for module in ("__init__", "accounts", "career", "meet", "server", "server_tls", "room", "settings", "race", "lan"):
+        for module in ("__init__", "accounts", "career", "meet", "server", "server_tls", "room", "settings", "race", "lan", "replay", "local_race"):
             name = f"src/drmp/{module}.py"
             z.write(ROOT/name, name)
         for name in ("assets.json", "client-version.txt", "server-version.txt", "README.md", "LICENSE", "CREDITS.md"):

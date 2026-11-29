@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
 TICK_RATE = 70
+MAX_TICKS = 2 * 3600 * TICK_RATE
 PROTOCOL = 8
 
 
@@ -14,6 +15,7 @@ class Race:
         self.match = match
         self.players = list(players)
         self.send = send
+        self.history = bytearray()
         self.keys = bytearray(4)
         self.loaded = set()
         self.tick = 0
@@ -151,7 +153,10 @@ class Race:
                 await asyncio.sleep(.01)
                 continue
             progress = now
+            if self.tick >= MAX_TICKS:
+                raise RuntimeError("Истекло максимальное время заезда.")
             self.tick += 1
+            self.history.extend(self.keys)
             if compact:
                 packet = self.compact_tick(flush=self.tick == 1 or self.tick % TICK_RATE == 0)
                 if packet:

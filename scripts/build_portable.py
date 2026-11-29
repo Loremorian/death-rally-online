@@ -38,7 +38,7 @@ def main():
     for name in design_docs:
         shutil.copy2(ROOT / "docs" / name, release / "docs" / name)
     with ZipFile(release/"Dree-Server-Linux.zip","w",ZIP_DEFLATED) as archive:
-        for module in ("__init__","accounts","career","meet","server","server_tls","room","settings","race","lan"):
+        for module in ("__init__","accounts","career","meet","server","server_tls","room","settings","race","lan","replay","local_race"):
             name=f"src/drmp/{module}.py"
             archive.write(ROOT/name,name)
         archive.write(ROOT/"Client/assets.json","assets.json")

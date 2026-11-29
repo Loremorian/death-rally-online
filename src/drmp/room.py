@@ -178,7 +178,7 @@ class Room:
     async def run_race(self, race):
         try:
             cars = await race.run()
-            receipts = self.hub.record(self, race, cars)
+            cars, receipts = await self.hub.record(self, race, cars)
             self.previous = race.match if self.mode == "arcade" else None
             if self.meet:
                 self.meet.next_board(self)
