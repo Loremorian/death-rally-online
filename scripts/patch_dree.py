@@ -277,6 +277,20 @@ def patch_pickups_and_dashboard():
 
 def patch_wide_camera():
     file = "dr.c"
+    declaration = "int drmp_draw_race_banner(int image, int slide);"
+    for path, anchor in ((file, "int raceSemaphore_414FC0();"), ("race/endFlag.c", '#include "endFlag.h"')):
+        replace(path, anchor, anchor + "\n" + declaration, declaration)
+    for image, slide in (("(int)genlamBpk", "raceSemaphoreWidth_464F64"),
+                         ("(int)((char *)genlamBpk + 4800)", "0"),
+                         ("(int)((char *)genlamBpk + 9600)", "v2")):
+        offset = "336" if slide == "0" else slide + " + 336"
+        original = f"drawInRaceImageToBuffer_43B160({image}, 80, 60, dword_464F14 + {offset})"
+        call = f"drmp_draw_race_banner({image}, {slide})"
+        replace(file, original, call, call)
+    flag = "(int)((char*)genflaBpk + 4800 * ((endRaceFlagFrame_481BE0 + 0x8000) >> 16))"
+    replace("race/endFlag.c",
+            f"drawInRaceImageToBuffer_43B160(\n        {flag},\n        80,\n        60,\n        dword_464F14 + raceFlagWidth_4B3140 + 336)",
+            f"drmp_draw_race_banner(\n        {flag}, raceFlagWidth_4B3140)", f"{flag}, raceFlagWidth_4B3140)")
     replace(file, "void drmp_camera_begin(void);",
             "extern int drmp_view_width;\nvoid drmp_camera_begin(void);", "extern int drmp_view_width;")
     replace(file, """      copyBuffer2Screen(

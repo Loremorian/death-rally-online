@@ -8,6 +8,60 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from drmp.local_race import IMAGE, IMAGE_END, MAPPING_SIZE, POST_FX, WIDE_WIDTH, LocalRace
+from track_previews import decode_image, menu_entries
+
+
+def check_banners(stable, preview):
+    """Find original banner sprite frames at the edge during a real one-lap race."""
+    assets = dict(menu_entries((preview / "ENGINE.BPA").read_bytes()))
+    def frames(name, count):
+        data = decode_image(assets[name], count * 80 * 60)
+        return [data[i:i+4800] for i in range(0, len(data), 4800)]
+
+    lights = frames("GEN-LAM.BPK", 3)
+    flags = frames("GEN-FLA.BPK", 64)
+    match = dict(id="banners", seed=8554, settings=dict(track=1, laps=1, car=0, engine=0, tire=0, armour=0),
+                 slots=[dict(kind="human" if i == 0 else "bot", name=f"DRIVER{i}", color=i, rival=i)
+                        for i in range(4)])
+    seen = set()
+    required = {(0,False),(0,True),(1,True),(2,False),("flag",False),("flag",True)}
+    with ExitStack() as stack:
+        games = []
+        for runtime, wide in ((stable, False), (preview, False), (preview, True)):
+            game = LocalRace(runtime, match, 0, widescreen=wide)
+            stack.callback(game.close)
+            games.append(game)
+        for tick in range(20, 6001, 20):
+            for game in games:
+                while game.accepted < tick:
+                    game.input_tick(dict(tick=game.accepted+1, keys=[0]*4))
+            deadline = time.monotonic() + 12
+            while any(game.shown < tick and not game.finished for game in games):
+                for game in games:
+                    game.poll(lambda _: None, lambda *_: None)
+                assert time.monotonic() < deadline, tick
+                time.sleep(.001)
+            old, classic, wide = games
+            assert old.last == classic.last == wide.last, tick
+            assert old.memory[IMAGE:IMAGE_END] == classic.memory[IMAGE:IMAGE_END], tick
+            pixels = old.memory[IMAGE+1024:IMAGE_END]
+            wide_pixels = wide.memory[MAPPING_SIZE:POST_FX]
+            for phase, sprite in enumerate(lights if tick < 290 else flags):
+                # The classic sprite enters from the right. Match the visible
+                # columns to its original art, then check the same crop in 16:9.
+                for visible in range(8, 81):
+                    x = 320 - visible
+                    if pixels[x:x+visible] != sprite[:visible]:
+                        continue
+                    if not all(pixels[y*320+x:(y+1)*320] == sprite[y*80:y*80+visible] for y in range(60)):
+                        continue
+                    assert all(wide_pixels[(y+1)*WIDE_WIDTH-visible:(y+1)*WIDE_WIDTH]
+                               == sprite[y*80:y*80+visible] for y in range(60)), (tick, phase, visible)
+                    seen.add((phase if tick < 290 else "flag", visible == 80))
+            if old.finished or required <= seen:
+                break
+        assert required <= seen, required - seen
+    print("PASS start lights and animated finish flag, sliding and docked at the right edge; classic frames match.")
 
 
 def run(stable, preview, track, enhanced):
@@ -62,6 +116,10 @@ if __name__ == "__main__":
     parser.add_argument("--preview", type=Path, default=ROOT/"build/graphics-preview/Client")
     parser.add_argument("--tracks", type=int, nargs="+", default=[1, 2, 3, 4, 5, 6, 7, 8, 9])
     parser.add_argument("--enhanced", action="store_true")
+    parser.add_argument("--banners", action="store_true", help="Compare start and finish against original sprite frames")
     args = parser.parse_args()
-    for track in args.tracks:
-        run(args.stable.resolve(), args.preview.resolve(), track, args.enhanced)
+    if args.banners:
+        check_banners(args.stable.resolve(), args.preview.resolve())
+    else:
+        for track in args.tracks:
+            run(args.stable.resolve(), args.preview.resolve(), track, args.enhanced)

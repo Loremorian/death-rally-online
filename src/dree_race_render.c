@@ -8,6 +8,23 @@
 extern int drmp_view_width;
 extern int dword_464F14, leftMenuInRaceWidth_456AA0;
 extern int drmp_enhanced_graphics;
+
+/* The start lights and finish flag both slide out through the top right. */
+int drmp_draw_race_banner(int image, int slide)
+{
+    enum { width = 80, height = 60, left_pad = 96, stride = 512 };
+    int destination = dword_464F14 + left_pad + drmp_view_width - width + slide;
+    /* The classic blitter copies the whole sprite into the right padding.
+       The wide camera has only 21 spare columns, so clip at its edge. */
+    int columns = drmp_view_width == DRMP_CLASSIC_WIDTH ? width : width - slide;
+    if (columns > 0) {
+        for (int row = 0; row < height; ++row)
+            memcpy((void *)(uintptr_t)(destination + row * stride),
+                   (const void *)(uintptr_t)(image + row * width), columns);
+    }
+    return destination + height * stride;
+}
+
 static uint8_t lit[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
 DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
 static const uint8_t *soft_table;
