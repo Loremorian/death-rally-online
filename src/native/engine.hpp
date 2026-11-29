@@ -197,6 +197,7 @@ class Engine {
     }
 
 public:
+    bool finishedLocally() const { return done || (mem && shared_read(mem->finished) != 0); }
     bool playerDestroyed() const {
         return mem && loaded && playerSlot >= 0 && mem->damage[playerSlot] >= 100;
     }

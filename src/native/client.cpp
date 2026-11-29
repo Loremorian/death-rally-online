@@ -428,8 +428,8 @@ class Client {
             if (r["state"].string_value() != "waiting")
                 continue;
             auto name = wide(r["title"].string_value());
-            auto track = tracks[index_of(r["track"], 1, trackCount) - 1];
             auto type = roomType(r);
+            auto track = type.find(L"-random") == wstring::npos ? tracks[index_of(r["track"], 1, trackCount) - 1] : L"";
             if (lower(name + L" " + track + L" " + type).find(filter) == wstring::npos)
                 continue;
             if (r["id"].string_value() == prev)
@@ -596,11 +596,12 @@ class Client {
         } else {
             panels.push_back({276, 72, 428, 557});
             panels.push_back({716, 72, 296, 557});
-            text(292, 84, 380, 30, language.tr(L"Трасса"), 2);
-            for (int i = 0; i < trackCount; ++i)
-                place(TrackFirst + i, 292 + 100 * (i % 4), 118 + 70 * (i / 4), 95, 66);
             bool arcade = joined() && !careerRoom();
             bool randomGrid = arcade && checked(RandomGrid);
+            text(292, 84, 380, 30, language.tr(L"Трасса"), 2);
+            if (randomGrid) text(292,173,395,70,language.tr(L"Случайная трасса · раскрывается на старте"),1,gold,DT_WORDBREAK);
+            for (int i = 0; !randomGrid && i < trackCount; ++i)
+                place(TrackFirst + i, 292 + 100 * (i % 4), 118 + 70 * (i / 4), 95, 66);
             if (arcade) {
                 place(RandomGrid,455,329,232,30);
                 enable(RandomGrid,editable());
@@ -674,7 +675,7 @@ class Client {
             for (int id : {int(BotCar), int(BotFirst), int(BotFirst)+1, int(BotFirst)+2})
                 enable(id, editable() && !checked(SameCars));
             for (int i = 0; i < trackCount; ++i)
-                enable(TrackFirst + i, editable());
+                enable(TrackFirst + i, editable() && !randomGrid);
             for (int i = 0; i < modelCount; ++i)
                 enable(CarFirst + i, editable());
             for (int i = 0; i < 8; ++i) {
@@ -1398,14 +1399,14 @@ class Client {
                 L"DreeRally — " + caption(h(Nick)) + L" — " +
                     tracks[index_of(m["settings"]["track"], 1, trackCount) - 1],
                 language.tr(L"Загрузка трассы…"),
-                [this](int keys) { net.send(Obj{{"type", "input"}, {"id", match}, {"keys", keys}}); },
+                [this](int keys) { if(engine && !engine->finishedLocally()) net.send(Obj{{"type", "input"}, {"id", match}, {"keys", keys}}); },
                 [this]() {
-                    if (engine && view && engine->playerDestroyed()) {
-                        view->hideAfterDestruction();
-                        notice = L"Машина уничтожена. Ожидаем окончания гонки.";
+                    if (engine && view && (engine->finishedLocally() || engine->playerDestroyed())) {
+                        view->hideAfterRace();
+                        notice = engine->finishedLocally() ? L"Сервер проверяет результат…" : L"Машина уничтожена. Ожидаем окончания гонки.";
                         layout();
                     } else {
-                        net.send(Obj{{"type", "leave"}});
+                        net.send(Obj{{"type", "leave"}, {"race",match}});
                     }
                 });
             notice = L"Идёт гонка.";
@@ -1613,7 +1614,8 @@ class Client {
                 return 0;
             }
             if (app->engine) {
-                if(!app->offlineRace) app->net.stop = true;
+                if(!app->offlineRace && !app->engine->finishedLocally())
+                    app->net.send(Obj{{"type","leave"},{"race",app->match}});
                 app->closeRace();
             }
             app->notice = wide(e.what());

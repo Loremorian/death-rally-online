@@ -39,7 +39,7 @@ class Rooms:
         phases={"waiting":"Ожидание","countdown":"Старт","racing":"Гонка"}
         for r in rooms:
             self.table.insert("","end",iid=r["id"],text=r["title"],
-                              values=(TRACKS[r["track"]-1],f"{r['players']}/4",phases[r["state"]]))
+                              values=("Random" if "-random" in r.get("room_type","") else TRACKS[r["track"]-1],f"{r['players']}/4",phases[r["state"]]))
         if selection and self.table.exists(selection[0]):
             self.table.selection_set(selection[0])
         self.info.configure(text="" if rooms else "Комнат пока нет. Создайте первую.")

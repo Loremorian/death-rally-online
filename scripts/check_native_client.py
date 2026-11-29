@@ -179,10 +179,19 @@ async def check_turbo_and_mine(hwnd,race):
         assert user.GetKeyboardLayout(user.GetWindowThreadProcessId(hwnd,None))==layout
 
 
-async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False,adversary=False,random_grid=False,check_fullscreen=True):
+async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False,adversary=False,random_grid=False,finish_session=False,check_fullscreen=True):
     manifest = json.loads((exe.parent/"assets.json").read_text())
     hub = Service(countdown=.1,assets=manifest["sha256"])
     clients = []
+    verification_started = asyncio.Event()
+    allow_finish = asyncio.Event()
+    if finish_session:
+        check_result = hub.verifier.check
+        async def delayed_check(race):
+            verification_started.set()
+            await asyncio.wait_for(allow_finish.wait(), 12)
+            return await check_result(race)
+        hub.verifier.check = delayed_check
     legacy = None
     port = await hub.listen(port=0)
     public_port = port
@@ -275,6 +284,7 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                         client.click(87)
                         await until(lambda:room.settings.get("random_grid")==1,"Random loadout")
                         assert not user.IsWindowVisible(client.control(126))
+                        assert not user.IsWindowVisible(client.control(100))
                         assert not user.IsWindowEnabled(client.control(85))
                         client.click(86)
                         await until(lambda:room.room_type=="Arcade-random-fun","combined room type")
@@ -391,6 +401,17 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                     assert user.GetCursorInfo(c.byref(cursor)) and not cursor.flags&1,"fullscreen cursor visible"
                 user.SendMessageW(cameras[0],0x104,13,1<<29)
                 assert user.GetWindowLongW(cameras[0],-16) == style
+            if finish_session:
+                await asyncio.wait_for(verification_started.wait(),180)
+                host = next(iter(room.players.values()))
+                session_id = host.id
+                # Close the race window while the server is still checking the result.
+                user.PostMessageW(cameras[0],0x10,0,0)
+                await until(lambda:not user.IsWindowVisible(cameras[0]),"race camera closed")
+                assert hub.members.get(session_id) is room
+                hub.action(host,dict(type="leave",race=current.match["id"]))
+                assert hub.members.get(session_id) is room
+                allow_finish.set()
             if count==1:
                 async with asyncio.timeout(130):
                     while room.race:
@@ -408,6 +429,20 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 assert hub.db.profile(client.name)["races"] == int(not fun)
                 for bot in bot_grid:
                     assert hub.db.profile(bot["name"])["races"] == int(not fun)
+                if finish_session:
+                    hub.action(host,dict(type="leave",race=current.match["id"]))
+                    client.click(43)
+                    await until(lambda:user.IsWindowVisible(client.control(22)),"returned to original room")
+                    assert hub.online[client.name].id == session_id
+                    client.click(22)
+                    await until(lambda:room.all_ready(),"ready for next race")
+                    client.click(23)
+                    next_race = await until(lambda:room.race,"next race in same room")
+                    assert next_race.match["id"] != current.match["id"]
+                    hub.action(host,dict(type="leave",race=current.match["id"]))
+                    await until(lambda: min(next_race.confirmed)>=70,"same session drives again")
+                    print("PASS finish, close while verifying, lobby and next race in the original session.",flush=True)
+                    return
                 if fun:
                     assert not hub.db.career.news()["stories"] and not hub.db.leaders(1,0)["laps"]
                     print("PASS inline Fun settings, finish, no human or bot stats.",flush=True)
@@ -705,6 +740,9 @@ async def directory(exe, screenshot=None):
 
 if __name__=="__main__":
     exe = Path(os.environ.get("DRMP_TEST_CLIENT_EXE", ROOT/"Client/DreeClient.exe"))
+    if "--finish-session" in sys.argv:
+        asyncio.run(race(1,False,exe,random_grid=True,finish_session=True,check_fullscreen=False))
+        sys.exit(0)
     if "--random-grid" in sys.argv:
         asyncio.run(race(2,False,exe,random_grid=True))
         sys.exit(0)

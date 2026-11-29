@@ -48,7 +48,7 @@ def draw_random_grid(settings, human_slots, rng):
     nearby = [model for model in pool if abs(model - host_model) <= 1]
     models = [host_model] + [rng.choice(nearby) for _ in range(3)]
     bots = models[len(human_slots):]
-    cfg = dict(settings, car=host_model, engine=0, tire=0, armour=0, mines=0, spikes=0,
+    cfg = dict(settings, track=rng.randint(1, len(TRACKS)), car=host_model, engine=0, tire=0, armour=0, mines=0, spikes=0,
                bot_car=-1, bot_cars=bots + [-1] * (3 - len(bots)))
     cfg.pop("bot_same", None)
     rivals = select_rivals(cfg, {s["name"] for s in human_slots}, rng.sample(range(len(RIVALS)), len(RIVALS)))

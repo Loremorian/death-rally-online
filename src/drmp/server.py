@@ -206,6 +206,11 @@ class Server:
         elif kind=="board" and p.id in self.visitors and (not room or room.state in ("waiting","boarding")):
             self.leave(p,stay=True)
         elif kind == "leave":
+            if "race" in msg:
+                # An action from a closing race window applies only to that live race.
+                if (not room or not room.race or room.race.match["id"] != msg["race"]
+                        or room.race.players.index(p) in room.race.finished):
+                    return
             self.leave(p)
             Room.send(p.writer,self.directory())
         elif kind == "ping":
@@ -356,7 +361,8 @@ class Server:
             while True:
                 msg=await self.read(reader,45)
                 room=self.members.get(player.id)
-                budget.take("commands",120 if room and room.race else 24,1)
+                racing = bool(room and room.race)
+                budget.take("race" if racing else "lobby",120 if racing else 24,1)
                 try:
                     self.action(player,msg)
                 except ValueError as exc:

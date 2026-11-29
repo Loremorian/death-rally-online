@@ -9,12 +9,14 @@ class ArcadeRandomTests(unittest.TestCase):
         cfg = validate(dict(track=10, laps=1, car=6, bot_car=6, engine=0, tire=0,
                             armour=0, random_grid=1, mines=1, spikes=1, unlimited_mines=1))
         rng = random.Random(3701)
+        tracks = set()
         models, combos, levels = set(), set(), set()
         for count in (1, 2, 3, 4):
             for _ in range(200):
                 names = [dict(name=f"PLAYER{i}") for i in range(count)]
                 match, rivals, slots = draw_random_grid(cfg, names, rng)
                 self.assertEqual((match["mines"], match["spikes"], match["unlimited_mines"]), (0, 0, 0))
+                tracks.add(match["track"])
                 self.assertEqual(len(slots), 4)
                 self.assertEqual(len(set(rivals)), 4-count)
                 self.assertTrue(all(0 <= rival < len(RIVALS) for rival in rivals))
@@ -36,4 +38,6 @@ class ArcadeRandomTests(unittest.TestCase):
         self.assertEqual(models, set(range(6)))
         self.assertEqual(combos, {(), ("mines",), ("spikes",), ("mines","spikes")})
         self.assertEqual(levels, {(m,k,v) for m in range(6) for k,c in zip(UPGRADES,LIMITS[m]) for v in range(c+1)})
+        self.assertEqual(tracks, set(range(1,11)))
+        self.assertEqual(cfg["track"],10)
         self.assertEqual(cfg["car"],6)

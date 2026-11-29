@@ -338,7 +338,7 @@ public:
     wstring loading;
     std::function<void(int)> input;
     std::function<void()> leave;
-    void hideAfterDestruction() {
+    void hideAfterRace() {
         pressed.clear();
         controls();
         race_input_focus(nullptr);

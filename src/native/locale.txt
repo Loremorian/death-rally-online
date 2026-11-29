@@ -236,6 +236,8 @@ Windows не удалось открыть TLS.|Windows could not initialize TLS
 Мастерская|Workshop|Taller|维修车间
 Боты после игроков|Bots after players|Bots después de los jugadores|玩家优先，电脑补位
 Подтвердите готовность в своей лиге.|Confirm readiness in your league.|Confirma que estás listo en tu liga.|请在自己的联赛中确认准备就绪。
+Случайная трасса · раскрывается на старте|Random track · revealed at the start|Circuito aleatorio · se revela en la salida|随机赛道 · 发车时揭晓
+Сервер проверяет результат…|Verifying race results…|Verificando el resultado…|服务器正在核对比赛结果…
 Случайный комплект|Random loadout|Equipo aleatorio|随机配置
 Машины и оснащение откроются на старте.|Cars and equipment are revealed at the start.|Los coches y el equipo se revelan en la salida.|车辆与装备将在发车时揭晓。
 Бесконечные мины|Unlimited mines|Minas ilimitadas|无限地雷
