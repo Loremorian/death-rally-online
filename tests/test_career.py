@@ -13,6 +13,50 @@ from drmp.settings import RIVALS, RIVAL_MODELS
 
 
 class CareerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_forfeit_applies_verified_wreck_without_prizes_or_records(self):
+        db=Accounts(":memory:")
+        self.addCleanup(db.db.close)
+        await db.login("FIRST","password123")
+        with db.db:
+            db.db.execute("UPDATE garage SET engine=1 WHERE name='FIRST'")
+            db.db.execute("UPDATE wallets SET money=5000 WHERE name='FIRST'")
+            db.db.execute("INSERT INTO career_streaks VALUES('FIRST',2)")
+            db.db.execute("INSERT INTO race_supplies VALUES('one','FIRST',0,'mines')")
+        slots=[dict(name="FIRST",kind="human",loadout=dict(car=0)),
+               *(dict(name=n,kind="bot") for n in RIVALS[:3])]
+        match=dict(id="one",slots=slots,mode="career",tier=0,settings=dict(track=1,car=0,laps=1))
+        cars=[[0,0,1,4,0]]+[[0,0,1,i+1,1] for i in range(3)]
+        for _ in range(2):
+            db.finish(match,cars,[[1,500]]*4,[100,0,0,0],[10,0,0,0],forfeited={"FIRST"})
+        self.assertEqual(db.career.view("FIRST")["money"],100)
+        self.assertEqual(db.career.active("FIRST")["engine"],0)
+        self.assertEqual(db.profile("FIRST")["races"],0)
+        self.assertEqual(db.db.execute("SELECT wins FROM career_streaks").fetchone()[0],0)
+        self.assertEqual(db.db.execute("SELECT count(*) FROM race_supplies").fetchone()[0],0)
+        self.assertEqual(db.db.execute("SELECT races,wrecks FROM career_history").fetchone(),(1,1))
+        match["id"]="two"
+        for _ in range(2):
+            db.abandon(match,[35,0,0,0])
+        self.assertEqual(db.career.active("FIRST")["damage"],35)
+        self.assertEqual(db.career.stats(0)["races"],1)
+        self.assertEqual(db.db.execute("SELECT races,wrecks FROM career_history").fetchone(),(2,1))
+
+    def test_canceled_race_returns_reserved_item_once_across_restart(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"garage.sqlite3"
+            db = Accounts(path)
+            with db.db:
+                db.db.execute("INSERT INTO race_supplies VALUES('race','DRIVER',0,'rocket')")
+            db.db.close()
+            db = Accounts(path)
+            try:
+                db.career.return_supplies("race")
+                self.assertEqual(db.career.equipped("DRIVER",0), ["rocket"])
+                self.assertEqual(db.db.execute("SELECT count(*) FROM race_supplies").fetchone()[0],0)
+            finally:
+                db.db.close()
+
     async def test_arcade_rematch_still_starts(self):
         hub=Service(countdown=0,assets="a"*64)
         port=await hub.listen(port=0)

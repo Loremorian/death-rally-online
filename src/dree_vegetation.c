@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 extern int dword_464F14, leftMenuInRaceWidth_456AA0;
-extern int drmp_view_width;
+extern int drmp_view_width, drmp_view_stride;
 
 /* SCE materials 0x80 and 0x8a select gradients in the track palette.
    Both interpolate a palette index across the triangle. */
@@ -47,7 +47,7 @@ void drmp_draw_vegetation(int object, int face, int material)
         for (int col=left; col<=right; ++col) {
             int c = area-a-b;
             if (a>=0 && b>=0 && c>=0)
-                screen[512*row+col] = (a*colour[0]+b*colour[1]+c*colour[2]+area/2)/area;
+                screen[drmp_view_stride*row+col] = (a*colour[0]+b*colour[1]+c*colour[2]+area/2)/area;
             a += y[2]-y[1];
             b += y[0]-y[2];
         }

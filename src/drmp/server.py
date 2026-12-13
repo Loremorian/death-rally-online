@@ -9,10 +9,12 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import sys
 import time
 
 from .accounts import Accounts
+from .career import Career
 from .lan import lan_addresses
 from .race import ROOT, PROTOCOL
 from .replay import Verifier
@@ -42,7 +44,6 @@ class Server:
     def __init__(self, db, tls, *, assets=None, countdown=0, client_version=None, verifier=None, **defaults):
         self.db, self.tls, self.assets = db, tls, assets
         self.client_version = client_version
-        self.verifier = verifier
         self.defaults = dict(defaults, countdown=countdown, assets=assets)
         self.rooms, self.members, self.online = {}, {}, {}
         self.meets, self.visitors = {}, {}
@@ -52,6 +53,16 @@ class Server:
         self.auth_limits, self.reg_limits = Limits(), Limits()
         self.update_pending = False
         self.last_directory = None
+        self.verifier = verifier
+        self.reconnect_seconds = 30
+        self.reservations = {}
+        self.career_busy = {}
+        self.race_tasks = set()
+        self.closing = False
+        self.cached_stats = {}
+        self.stats_expiry = 0
+        self.stats_task = None
+        self.stats_waiters = set()
 
     async def listen(self, host="127.0.0.1", port=27960):
         self.server = await asyncio.start_server(self.handle, host, port, ssl=self.tls,
@@ -59,13 +70,30 @@ class Server:
         return self.server.sockets[0].getsockname()[1]
 
     async def close(self):
+        self.closing = True
         self.server.close()
-        await self.server.wait_closed()
+        rooms = set(self.rooms.values()) | {heat for meet in self.meets.values() for heat in meet.heats}
+        tasks = set(self.race_tasks)
+        tasks.update(room.start_task for room in rooms if room.start_task)
         for writer in list(self.connections):
             writer.close()
         for task in list(self.tasks):
             task.cancel()
         await asyncio.gather(*list(self.tasks), return_exceptions=True)
+        await self.server.wait_closed()
+        for room in rooms:
+            room.cancel_start()
+            room.stop_race()
+        for task in tasks:
+            task.cancel()
+        for meet in self.meets.values():
+            meet.close()
+        for _, timer in self.reservations.values():
+            timer.cancel()
+        self.reservations.clear()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if self.stats_task:
+            await self.stats_task
         self.db.db.close()
 
     def directory(self):
@@ -77,7 +105,7 @@ class Server:
         return dict(type="rooms",rooms=rows)
 
     def presence(self):
-        racing = sum(room.state=="racing" for room in self.members.values())
+        racing = sum(p.id in self.members and self.members[p.id].state=="racing" for p in self.online.values())
         registered = self.db.db.execute("SELECT count(*) FROM players").fetchone()[0]
         return {"online": len(self.online), "racing": racing, "registered": registered}
 
@@ -89,7 +117,7 @@ class Server:
                 player.last_presence = counts
 
     def directory_changed(self):
-        if not self.update_pending:
+        if not self.closing and not self.update_pending:
             self.update_pending = True
             asyncio.get_running_loop().call_soon(self.publish)
 
@@ -108,6 +136,14 @@ class Server:
                 Room.send(player.writer, room_update)
 
     def leave(self, p, stay=False):
+        room = self.members.get(p.id)
+        if room and room.finish_locked and not self.closing:
+            # A grace timer may fire while the trusted replay is queued.
+            # Keep the seat until run_race has committed or rejected the result.
+            return
+        reservation = self.reservations.pop(p.name, None)
+        if reservation:
+            reservation[1].cancel()
         room = self.members.pop(p.id, None)
         if room:
             departing=room.meet and room.state=="countdown" and not room.previous
@@ -116,19 +152,25 @@ class Server:
             room.clear_rematch()
             log.info("leave room=%s player=%s state=%s match=%s",room.id,p.name,room.state,
                      room.race.match["id"] if room.race else "-")
-            room.stop_race()
-            room.cancel_start()
             room.players.pop(p.id)
-            room.state = "boarding" if boarding and room.players else "waiting"
-            for remaining in room.players.values():
-                if not (boarding and room.meet.players_first):
-                    remaining.ready = boarding
+            if room.race and (room.players or (room.meet and room.race.tick > 190 and not self.closing)):
+                room.race.detach(p)
+                room.race.forfeited.add(p.name)
+                if not room.players:
+                    room.race.abandoned = True
+            else:
+                room.stop_race()
+                room.cancel_start()
+                room.state = "boarding" if boarding and room.players else "waiting"
+                for remaining in room.players.values():
+                    if not (boarding and room.meet.players_first):
+                        remaining.ready = boarding
             if room.players and (departing or (boarding and room.meet.players_first and room.all_ready())):
                 room.meet.launch(room)
             if not room.players and room.meet is None:
                 self.rooms.pop(room.id,None)
             elif not room.players:
-                if abandoned: room.meet.next_board(room)
+                if abandoned and not room.race: room.meet.next_board(room)
             room.broadcast(room.roster())
         p.ready = False
         meet=self.visitors.get(p.id)
@@ -145,11 +187,52 @@ class Server:
 
             meet.notify()
 
+    def disconnect(self, player):
+        room = self.members.get(player.id)
+        if self.closing or not room or not room.race:
+            self.leave(player)
+            return
+        if not room.settling and not room.race.cutoff_state and room.race.players.index(player) not in room.race.finished:
+            room.race.detach(player)
+        timer = asyncio.get_running_loop().call_later(self.reconnect_seconds, self.leave, player)
+        self.reservations[player.name] = (player, timer)
+        self.directory_changed()
+
+    def read_stats(self):
+        uri = Path(self.db.path).resolve().as_uri() + "?mode=ro"
+        con = sqlite3.connect(uri, uri=True)
+        try:
+            con.execute("BEGIN")
+            return Career.read_stats(con, 0)
+        finally:
+            con.close()
+
+    async def refresh_stats(self):
+        try:
+            if self.db.path == ":memory:":
+                result = self.db.career.stats(0)
+            else:
+                result = await asyncio.to_thread(self.read_stats)
+            self.cached_stats = result
+            self.stats_expiry = time.monotonic() + 5
+        except sqlite3.Error:
+            log.exception("stats_read_failed")
+            result = dict(type="error", message="Не удалось прочитать статистику.")
+        finally:
+            self.stats_task = None
+        for name, player_id in self.stats_waiters:
+            player = self.online.get(name)
+            if player and player.id == player_id:
+                Room.send(player.writer, {**result, "online": len(self.online)})
+        self.stats_waiters.clear()
+
     def action(self, p, msg):
         kind = msg.get("type")
         room = self.members.get(p.id)
         if not isinstance(kind,str):
             raise ValueError("Некорректная команда.")
+        if kind in ("shop", "heat", "start_round") and p.name in self.career_busy:
+            raise ValueError("Дождитесь проверки предыдущего карьерного заезда.")
         if kind == "leaders":
             Room.send(p.writer,self.db.leaders(msg.get("track"),msg.get("car")))
         elif kind == "profile":
@@ -161,7 +244,12 @@ class Server:
         elif kind == "news":
             Room.send(p.writer,self.db.career.news())
         elif kind == "server_stats":
-            Room.send(p.writer,self.db.career.stats(len(self.online)))
+            if time.monotonic() < self.stats_expiry:
+                Room.send(p.writer, {**self.cached_stats, "online": len(self.online)})
+            else:
+                self.stats_waiters.add((p.name, p.id))
+                if self.stats_task is None:
+                    self.stats_task = asyncio.create_task(self.refresh_stats())
         elif kind == "garage_ack":
             with self.db.db:
                 self.db.career.acknowledge_notice(p.name,msg.get("race"))
@@ -206,6 +294,10 @@ class Server:
         elif kind=="board" and p.id in self.visitors and (not room or room.state in ("waiting","boarding")):
             self.leave(p,stay=True)
         elif kind == "leave":
+            if room and room.finish_locked:
+                if "race" in msg:
+                    return
+                raise ValueError("Сервер проверяет результат…")
             if "race" in msg:
                 # An action from a closing race window applies only to that live race.
                 if (not room or not room.race or room.race.match["id"] != msg["race"]
@@ -273,16 +365,22 @@ class Server:
     async def record(self, room, race, cars):
         cfg = race.match["settings"]
         if cfg.get("unlimited_mines") or cfg.get("unlimited_turbo"):
-            return cars, {}
+            return race.classified_cars(cars), {}
         if self.verifier is None:
             raise RuntimeError("Серверный движок проверки не настроен. Результат не записан.")
+        forfeited = frozenset(race.forfeited)
         try:
             verified = await self.verifier.check(race)
         except (ValueError, OSError, TimeoutError) as exc:
             log.warning("verification_failed match=%s reason=%r", race.match["id"], exc)
             raise RuntimeError("Сервер не подтвердил результат заезда. Начисления отменены.") from exc
+        if race.abandoned:
+            self.db.abandon(race.match, verified["damage"])
+            return None, {}
         _, _, cars, _, damage, cash, progress = verified["finish"]
-        receipts = self.db.finish(race.match,cars,verified["best_laps"],damage,cash,progress)
+        cars = race.classified_cars(cars, forfeited)
+        receipts = self.db.finish(race.match,cars,verified["best_laps"],damage,cash,progress,
+                                  forfeited=forfeited)
         log.info("finish room=%s match=%s tick=%s human_reports=%d cars=%s laps=%s",
                  room.id,race.match["id"],race.tick,len(race.players),cars,race.laps)
         return cars, receipts
@@ -342,7 +440,15 @@ class Server:
             if name in self.online:
                 raise ValueError("Этот игрок уже в сети.")
             color = hello.get("color",0)
-            player = Player(secrets.token_hex(8),name,writer,color if type(color) is int and 0<=color<len(PAINTS) else 0,assets)
+            reservation = self.reservations.get(name)
+            if reservation and assets != reservation[0].assets:
+                raise ValueError("Для возврата нужны те же игровые файлы.")
+            if reservation:
+                player, timer = self.reservations.pop(name)
+                timer.cancel()
+                player.writer = writer
+            else:
+                player = Player(secrets.token_hex(8),name,writer,color if type(color) is int and 0<=color<len(PAINTS) else 0,assets)
             self.online[name] = player
             with self.db.db:
                 self.db.career.peak(len(self.online))
@@ -355,7 +461,16 @@ class Server:
                 player.last_presence = self.presence()
                 welcome["presence"] = player.last_presence
             Room.send(writer,welcome)
-            Room.send(writer,self.directory())
+            if reservation:
+                room = self.members[player.id]
+                Room.send(writer, room.roster())
+                if room.finish_locked:
+                    Room.send(writer, {**room.race.match, "type":"result_pending"})
+                else:
+                    room.race.rejoin(player)
+                    Room.send(writer, room.race.match)
+            else:
+                Room.send(writer,self.directory())
             self.publish_presence()
             budget = Limits()
             while True:
@@ -377,7 +492,7 @@ class Server:
         finally:
             if player:
                 self.online.pop(player.name,None)
-                self.leave(player)
+                self.disconnect(player)
                 self.publish_presence()
                 log.info("disconnect player=%s ip=%s",player.name,ip)
             writer.close()
@@ -398,13 +513,14 @@ async def run(args):
     logging.basicConfig(level=logging.INFO,handlers=[handler])
     logging.getLogger("drmp").setLevel(logging.DEBUG if args.debug else logging.INFO)
     tls, fingerprint=server_context(directory,args.cert,args.key)
-    manifest = next((path for path in (ROOT/"assets.json", ROOT/"Client/assets.json", ROOT/"runtime-dree/assets.json")
-                     if path.is_file()), ROOT/"assets.json")
-    assets=json.loads(manifest.read_text())["sha256"] if manifest.exists() else None
     runtime = args.race_runtime or next((p for p in (ROOT/"Client",ROOT/"runtime-dree",ROOT.parent/"Client") if (p/"DreeRally.exe").is_file()), None)
     verifier = Verifier(runtime, args.windows_verifier) if runtime else None
     if verifier is None:
         raise ValueError("Укажите --race-runtime с доверенной папкой Client для проверки заездов.")
+    assets = json.loads((runtime/"assets.json").read_text(encoding="utf-8"))["sha256"]
+    manifest = ROOT/"assets.json"
+    if manifest.is_file() and json.loads(manifest.read_text(encoding="utf-8"))["sha256"] != assets:
+        raise ValueError("Манифест сервера отличается от сборки проверочного движка.")
     hub=Server(Accounts(directory/"players.sqlite3"),tls,assets=assets,verifier=verifier,client_version=args.client_version,track=args.track,laps=args.laps,
                car=args.car,bot_mode=args.bot_mode)
     port=await hub.listen(args.bind,args.port)

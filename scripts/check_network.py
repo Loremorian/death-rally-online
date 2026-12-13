@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import ssl
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,7 @@ class Driver:
         self.states = {}
         self.task = None
         self.tick_bytes = 0
+        self.compact_packets = self.previous_keys = 0
 
     def send(self, message):
         self.writer.write(json.dumps(message).encode() + b"\n")
@@ -48,6 +50,15 @@ class Driver:
                 assert set(msg) == {"type", "id", "tick", "keys"}
                 self.tick_bytes += len(line)
                 self.engine.input_tick(msg)
+            if kind == "t":
+                assert 1 <= msg["t"] - self.engine.accepted <= 3
+                self.tick_bytes += len(line)
+                self.compact_packets += 1
+                while self.engine.accepted < msg["t"]:
+                    tick = self.engine.accepted + 1
+                    if tick == msg["t"]:
+                        self.previous_keys = msg.get("k",self.previous_keys)
+                    self.engine.input_tick(dict(tick=tick, keys=[(self.previous_keys >> (i*7)) & 127 for i in range(4)]))
             if kind == "finish":
                 self.result = msg["cars"]
                 return
@@ -71,7 +82,12 @@ class Driver:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
         self.writer.close()
-        await self.writer.wait_closed()
+        try:
+            await self.writer.wait_closed()
+        except ssl.SSLError as exc:
+            if exc.reason != "APPLICATION_DATA_AFTER_CLOSE_NOTIFY":
+                raise
+            # A final tick can already be in flight when the test closes its socket.
 
 
 async def check(hub, port, count, finish=False, settings=None):

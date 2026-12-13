@@ -7,7 +7,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from drmp.local_race import IMAGE, IMAGE_END, MAPPING_SIZE, POST_FX, WIDE_WIDTH, LocalRace
+from drmp.local_race import IMAGE, IMAGE_END, MAPPING_SIZE, POST_FX, ULTRA_WIDTH, WIDE_WIDTH, LocalRace
 from track_previews import decode_image, menu_entries
 
 
@@ -27,8 +27,8 @@ def check_banners(stable, preview):
     required = {(0,False),(0,True),(1,True),(2,False),("flag",False),("flag",True)}
     with ExitStack() as stack:
         games = []
-        for runtime, wide in ((stable, False), (preview, False), (preview, True)):
-            game = LocalRace(runtime, match, 0, widescreen=wide)
+        for runtime, aspect in ((stable, 0), (preview, 0), (preview, 1), (preview, 2)):
+            game = LocalRace(runtime, match, 0, widescreen=aspect==1, ultrawide=aspect==2)
             stack.callback(game.close)
             games.append(game)
         for tick in range(20, 6001, 20):
@@ -41,11 +41,10 @@ def check_banners(stable, preview):
                     game.poll(lambda _: None, lambda *_: None)
                 assert time.monotonic() < deadline, tick
                 time.sleep(.001)
-            old, classic, wide = games
-            assert old.last == classic.last == wide.last, tick
+            old, classic, wide, ultra = games
+            assert old.last == classic.last == wide.last == ultra.last, tick
             assert old.memory[IMAGE:IMAGE_END] == classic.memory[IMAGE:IMAGE_END], tick
             pixels = old.memory[IMAGE+1024:IMAGE_END]
-            wide_pixels = wide.memory[MAPPING_SIZE:POST_FX]
             for phase, sprite in enumerate(lights if tick < 290 else flags):
                 # The classic sprite enters from the right. Match the visible
                 # columns to its original art, then check the same crop in 16:9.
@@ -55,8 +54,10 @@ def check_banners(stable, preview):
                         continue
                     if not all(pixels[y*320+x:(y+1)*320] == sprite[y*80:y*80+visible] for y in range(60)):
                         continue
-                    assert all(wide_pixels[(y+1)*WIDE_WIDTH-visible:(y+1)*WIDE_WIDTH]
-                               == sprite[y*80:y*80+visible] for y in range(60)), (tick, phase, visible)
+                    for game, width in ((wide, WIDE_WIDTH), (ultra, ULTRA_WIDTH)):
+                        wide_pixels = game.memory[MAPPING_SIZE:MAPPING_SIZE+width*200]
+                        assert all(wide_pixels[(y+1)*width-visible:(y+1)*width]
+                                   == sprite[y*80:y*80+visible] for y in range(60)), (tick, phase, visible, width)
                     seen.add((phase if tick < 290 else "flag", visible == 80))
             if old.finished or required <= seen:
                 break
@@ -75,13 +76,17 @@ def run(stable, preview, track, enhanced):
         stack.callback(classic.close)
         wide = LocalRace(preview, match, 0, widescreen=True)
         stack.callback(wide.close)
-        games = (old, classic, wide)
+        ultra = LocalRace(preview, match, 0, ultrawide=True)
+        stack.callback(ultra.close)
+        games = (old, classic, wide, ultra)
         if enhanced:
             soft = LocalRace(preview, match, 0, enhanced_graphics=True)
             stack.callback(soft.close)
             soft_wide = LocalRace(preview, match, 0, widescreen=True, enhanced_graphics=True)
             stack.callback(soft_wide.close)
-            games += (soft, soft_wide)
+            soft_ultra = LocalRace(preview, match, 0, ultrawide=True, enhanced_graphics=True)
+            stack.callback(soft_ultra.close)
+            games += (soft, soft_wide, soft_ultra)
         for target in range(35, 561, 35):
             for game in games:
                 for tick in range(game.accepted+1, target+1):
@@ -94,12 +99,16 @@ def run(stable, preview, track, enhanced):
                 time.sleep(.001)
             assert all(old.last==game.last for game in games), (track,target)
             assert old.memory[IMAGE:IMAGE_END] == classic.memory[IMAGE:IMAGE_END], (track,target)
-        pixels = wide.memory[MAPPING_SIZE:]
-        assert len(pixels)==WIDE_WIDTH*200
-        side = bytes(pixels[y*WIDE_WIDTH+x] for y in range(70,180) for x in range(400,WIDE_WIDTH))
-        assert any(side), (track,"unrendered right side of wide frame")
+        for game,width in ((wide,WIDE_WIDTH),(ultra,ULTRA_WIDTH)):
+            pixels=game.memory[MAPPING_SIZE:MAPPING_SIZE+width*200]
+            side=bytes(pixels[y*width+x] for y in range(70,180) for x in range(width-27,width))
+            assert any(side), (track,"unrendered right side",width)
+            if game is ultra:
+                for y in range(200):
+                    assert pixels[y*width:y*width+64] == classic.memory[
+                        IMAGE+1024+y*320:IMAGE+1024+y*320+64], (track,y,"ultrawide HUD")
         if enhanced:
-            for game,width in ((soft,320),(soft_wide,WIDE_WIDTH)):
+            for game,width in ((soft,320),(soft_wide,WIDE_WIDTH),(soft_ultra,ULTRA_WIDTH)):
                 data=game.memory[POST_FX:POST_FX+width*200*8]
                 assert len(data)==width*200*8
                 # Individual views can have no active effects, such as when

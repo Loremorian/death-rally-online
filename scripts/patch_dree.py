@@ -370,6 +370,10 @@ def patch_enhanced_graphics():
     replace("dr.c", "v27 = raceParticipantIngame[v1].participantBpkOffser_4A7D10;",
             "drmp_finish_headlights();\n  v27 = raceParticipantIngame[v1].participantBpkOffser_4A7D10;",
             "drmp_finish_headlights();")
+    replace("dr.c", "void drmp_finish_headlights(void);",
+            "void drmp_finish_headlights(void);\nvoid drmp_capture_road(void);", "void drmp_capture_road(void);")
+    replace("dr.c", "drmp_finish_headlights();", "drmp_finish_headlights();\n  drmp_capture_road();",
+            "drmp_capture_road();")
     replace("dr.c", "      drawShadows_40D7B0();",
             "      drawShadows_40D7B0();\n    drmp_finish_shadows();", "drmp_finish_shadows();")
     replace("race/lightSystem.c", "extern int trxLITTab_4A9EE0[257];",
@@ -422,6 +426,65 @@ def patch_adversary_grid():
     replace("dr.c", 'case DELIVERATOR:\n      extractFromBpa("IBFILES.BPA"',
             'case 6: /* Adversary dashboard */\n    case DELIVERATOR:\n      extractFromBpa("IBFILES.BPA"',
             "/* Adversary dashboard */")
+
+
+def patch_ultrawide_stride():
+    # Keep Dree's original offsets for its HUD and use a separate wider surface for the scene.
+    file = "dr.c"
+    replace(file, "extern int drmp_view_width;",
+            "extern int drmp_view_width;\nextern int drmp_view_stride;\nvoid drmp_draw_large_hud(void);",
+            "void drmp_draw_large_hud(void);")
+    replace(file, "     drawLeftRaceBar_414220();", "     drmp_draw_large_hud();", "     drmp_draw_large_hud();")
+    replace(file, " + v84 + 96);\n      const char *track_src",
+            " + (v84 / 512) * drmp_view_stride + 96);\n      const char *track_src",
+            "(v84 / 512) * drmp_view_stride")
+    replace(file, "          dword_4A7A38 += 512;", "          dword_4A7A38 += drmp_view_stride;",
+            "          dword_4A7A38 += drmp_view_stride;")
+    for start, end in (
+        ("      v4 = v3 << 9;", "//----- (00410050)"),
+        ("  v5 = (ypos << 9)", "int   drawInRaceImageToBuffer_43B160(int image, int sizex, int sizey, int buffer)\n{"),
+        ("      v37 = v14 << 9;", "// 464F14: using guessed type int dword_464F14;"),
+    ):
+        path = SOURCE / file
+        source = path.read_bytes()
+        eol = b"\r\n" if b"\r\n" in source else b"\n"
+        begin = source.find(start.encode())
+        if begin < 0:
+            if start.replace("<< 9", "* drmp_view_stride").encode() not in source:
+                raise SystemExit(f"Unexpected sprite blitter in {file}: {start.strip()}")
+            continue
+        stop = source.index(end.replace("\n", eol.decode()).encode(), begin)
+        segment = source[begin:stop]
+        segment = re.sub(rb"([A-Za-z0-9_]+) << 9", rb"\1 * drmp_view_stride", segment)
+        segment = re.sub(rb"(\bv(?:4|5|6|7|12|23|28|37|40) \+= )512;", rb"\1drmp_view_stride;", segment)
+        # Decode legacy offsets into column and row before changing the stride.
+        segment = re.sub(rb"(- )(400[5-8]|10164)\b",
+                         lambda m: b"+ " + str(-int(m[2]) % 512).encode() + b" - " +
+                         str((int(m[2]) + 511) // 512).encode() + b"*drmp_view_stride", segment)
+        segment = re.sub(rb"(v(?:5|28|37) [<>]=? )102400", rb"\1(200 * drmp_view_stride)", segment)
+        segment = re.sub(rb"((?:v40|v31) > )512(?= \))", rb"\1(drmp_view_width > 512 ? drmp_view_width : 512)", segment)
+        segment = re.sub(rb"(LODWORD\((?:v40|v31)\) = )512;", rb"\1drmp_view_width > 512 ? drmp_view_width : 512;", segment)
+        path.write_bytes(source[:begin] + segment + source[stop:])
+    for old in ("result += 512 - sizex;", "result = 512 - width;", "v5 += 512 - width;"):
+        new = old.replace("512", "drmp_view_stride")
+        replace(file, old, new, new)
+    replace(file, "v5 += 472;", "v5 += drmp_view_stride - 40;", "v5 += drmp_view_stride - 40;")
+    for filename in (file, "race/pedestrian.c"):
+        replace(filename, "v5 += 496;", "v5 += drmp_view_stride - 16;", "v5 += drmp_view_stride - 16;")
+    for filename, offsets in (
+        ("race/pedestrian.c", (("(v28 << 9)", 3),)),
+        ("race/powerup.c", (("(v3 << 9)", 1),)),
+        ("race/3dSystem.c", (("(v11 << 9)", 2), ("512*y", 1))),
+        ("race/lightSystem.c", (("v11 << 9", 4),)),
+    ):
+        path = SOURCE / filename
+        content = path.read_bytes()
+        if b"extern int drmp_view_stride;" not in content:
+            path.write_bytes(b"extern int drmp_view_stride;" +
+                             (b"\r\n" if b"\r\n" in content else b"\n") + content)
+        for old, count in offsets:
+            new = old.replace(" << 9", " * drmp_view_stride").replace("512*y", "drmp_view_stride*y")
+            replace(filename, old, new, new, count=count)
 
 
 def main():
@@ -489,6 +552,11 @@ def main():
     ]
     for old, new, marker in hooks:
         replace("dr.c", old, new, marker)
+    # A local spectator still uses the shared clock, but no driver reads input.
+    replace("dr.c", "extern int drmp_humans;", "extern int drmp_humans;\nextern int drmp_demo;", "extern int drmp_demo;")
+    for test in ("v51 >= drmp_humans", "v1 >= drmp_humans", "indexRaceParticipantt < drmp_humans"):
+        guard = "!drmp_demo && " if "<" in test else "drmp_demo || "
+        replace("dr.c", "drmp_humans ? " + test, "drmp_humans ? (" + guard + test + ")", guard + test)
     # FMOD plays in the engine process, while the focused LAN window belongs to Tk.
     replace("dr.c", "FSOUND_Init(44100, 64, 0)",
             'FSOUND_Init(44100, 64, getenv("DRMP_MAPPING") ? FSOUND_INIT_GLOBALFOCUS : 0)',
@@ -570,6 +638,7 @@ def main():
     patch_pickup_sound()
     patch_enhanced_graphics()
     patch_adversary_grid()
+    patch_ultrawide_stride()
 
 
 if __name__ == "__main__":

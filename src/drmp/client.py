@@ -455,6 +455,9 @@ class Client:
                 self.status.set(f"Комната «{message['title']}». Нажмите «Готов».")
         elif kind == "countdown":
             self.status.set(f"Подготовка состава через {message['seconds']:g} с…")
+        elif kind == "result_pending":
+            self.match = message
+            self.status.set("Сервер проверяет результат…")
         elif kind == "match":
             self.match = message
             self.close_view()
@@ -462,7 +465,7 @@ class Client:
             self.set_music(False)
             self.engine = LocalRace(self.runtime, message, slot)
             self.view = RaceWindow(self.root, message, slot, self.send, lambda:self.send({"type":"leave"}))
-            self.status.set("Идёт гонка. Закрытие игрового окна завершает общий заезд.")
+            self.status.set("Идёт гонка. Закрытие игрового окна завершит ваш заезд.")
         elif kind == "tick" and self.engine and self.match["id"] == message.get("id"):
             self.engine.input_tick(message)
         elif kind == "finish" and self.match and self.match["id"] == message["id"]:

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
@@ -14,8 +15,16 @@ class Race:
     def __init__(self, match, players, send):
         self.match = match
         self.players = list(players)
-        self.send = send
+        self.active = set(range(len(self.players)))
+        self.catching_up = {}
+        self.pending_keys = {}
+        self.abandoned = False
+        self.replay_deadlines = {}
         self.history = bytearray()
+        self.forfeited = set()
+        self.finish_window = None
+        self.cutoff_state = None
+        self.send = send
         self.keys = bytearray(4)
         self.loaded = set()
         self.tick = 0
@@ -33,26 +42,117 @@ class Race:
         self.sent_tick = 0
         self.sent_keys = 0
 
+    @staticmethod
+    def packed(keys):
+        return keys[0] | keys[1]<<7 | keys[2]<<14 | keys[3]<<21
+
+    @staticmethod
+    def compact_packet(tick, keys, previous):
+        packet = {"type":"t", "t":tick}
+        if keys != previous:
+            packet["k"] = keys
+        return json.dumps(packet,separators=(",",":")).encode() + b"\n"
+
     def compact_tick(self, flush=False):
         # TCP preserves race boundaries and ordering. Any skipped ticks keep
         # the previous keys. A change always applies to the final tick only.
-        keys = sum(key << (7*i) for i, key in enumerate(self.keys))
-        changed = keys != self.sent_keys
-        if self.tick == self.sent_tick or not (changed or flush or self.tick - self.sent_tick >= 3):
+        keys = self.packed(self.keys)
+        if self.tick == self.sent_tick or not (keys != self.sent_keys or flush or self.tick - self.sent_tick >= 3):
             return None
-        packet = {"type":"t", "t":self.tick}
-        if changed:
-            packet["k"] = keys
+        packet = self.compact_packet(self.tick, keys, self.sent_keys)
         self.sent_tick, self.sent_keys = self.tick, keys
-        return json.dumps(packet,separators=(",",":")).encode() + b"\n"
+        return packet
+
+    def classified_cars(self, cars, forfeited=None):
+        if forfeited is None:
+            forfeited = self.forfeited
+        if not forfeited:
+            return cars
+        result = [list(car) for car in cars]
+        order = sorted(range(len(cars)), key=lambda i: (
+            self.match["slots"][i]["name"] in forfeited, cars[i][3]))
+        for place, i in enumerate(order, 1):
+            result[i][3] = place
+            if self.match["slots"][i]["name"] in forfeited:
+                result[i][4] = 0
+        return result
+
+    def detach(self, player):
+        index = self.players.index(player)
+        self.active.discard(index)
+        self.catching_up.pop(index, None)
+        self.pending_keys.pop(index, None)
+        self.replay_deadlines.pop(index, None)
+        self.keys[index] = 0
+        self.loaded.discard(index)
+        self.finished.pop(index, None)
+        for tick, group in list(self.checks.items()):
+            group.pop(index, None)
+            if not group:
+                del self.checks[tick]
+            elif self.active and self.active <= group.keys():
+                self.accept_group("checkpoint", group)
+        if self.active and self.active <= self.finished.keys():
+            self.accept_group("done", self.finished)
+
+    def rejoin(self, player):
+        index = self.players.index(player)
+        self.confirmed[index] = 0
+        self.catching_up[index] = 0
+        self.replay_deadlines[index] = time.monotonic() + 40
+
+    def history_keys(self, tick):
+        return self.packed(self.history[4*(tick-1):4*tick]) if tick else 0
+
+    def send_history(self, index):
+        start = self.catching_up[index]
+        end = min(self.tick, self.confirmed[index] + 2*TICK_RATE)
+        player = self.players[index]
+        if player.compact_ticks and end > start:
+            # A fresh engine starts at zero. Each subsequent batch resumes at
+            # the last delivered history key, independent of live input changes.
+            previous, sent = self.history_keys(start), start
+            batch = bytearray()
+            for tick in range(start+1, end+1):
+                keys = self.history_keys(tick)
+                if keys != previous or tick-sent >= 3 or tick == end or tick % TICK_RATE == 0:
+                    batch.extend(self.compact_packet(tick, keys, previous))
+                    previous, sent = keys, tick
+            self.send(player.writer, bytes(batch))
+        elif not player.compact_ticks:
+            for tick in range(start + 1, end + 1):
+                keys = list(self.history[4*(tick-1):4*tick])
+                self.send(player.writer, dict(type="tick", id=self.match["id"], tick=tick, keys=keys))
+        self.catching_up[index] = end
+        if end == self.tick and self.confirmed[index] >= self.agreed_tick and not self.finished:
+            if player.compact_ticks and self.sent_tick < end:
+                # Close any unchanged live run for existing receivers only.
+                # The returning player already has this tick, even if the
+                # live stream now pauses at its outstanding-checkpoint limit.
+                last = self.history_keys(end)
+                pending = self.compact_packet(end, last, self.sent_keys)
+                for i in self.active:
+                    if self.players[i].compact_ticks:
+                        self.send(self.players[i].writer, pending)
+                self.sent_tick, self.sent_keys = end, last
+            self.active.add(index)
+            self.keys[index] = self.pending_keys.pop(index, 0)
+            del self.catching_up[index]
+            self.replay_deadlines.pop(index, None)
 
     def report(self, player, msg):
         if msg.get("id") != self.match["id"]:
             raise ValueError("Wrong race")
         index = self.players.index(player)
         kind = msg["type"]
+        if index not in self.active and index not in self.catching_up:
+            raise ValueError("Игрок выбыл из гонки.")
         if kind == "loaded":
+            if index in self.loaded:
+                return
             self.loaded.add(index)
+            if index in self.catching_up:
+                self.send_history(index)
             return
         if index not in self.loaded or index in self.finished:
             raise ValueError("Unexpected race report")
@@ -75,9 +175,19 @@ class Race:
         if kind == "checkpoint":
             if tick != self.confirmed[index] + TICK_RATE:
                 raise ValueError("Unexpected checkpoint")
+            if index in self.catching_up:
+                if tick > self.catching_up[index]:
+                    raise ValueError("Unexpected replay checkpoint")
+                self.replay_deadlines[index] = time.monotonic() + 12
+                self.confirmed[index] = tick
+                self.send_history(index)
+                if index not in self.active or tick <= self.agreed_tick:
+                    return
             self.confirmed[index] = tick
             group = self.checks.setdefault(tick, {})
         else:
+            if index not in self.active:
+                return
             if index in self.finished or not self.confirmed[index] <= tick < self.confirmed[index]+TICK_RATE or tick < 300:
                 raise ValueError("Unexpected finish")
             group = self.finished
@@ -100,46 +210,71 @@ class Race:
         group[index] = (tick, digest, cars, laps, damage, cash_units, progress)
         if any(state != group[index] for state in group.values()):
             self.error = f"Рассинхронизация на такте {tick}. Заезд остановлен."
-        elif len(group) == len(self.players):
-            for i, (count, crossing) in enumerate(laps):
-                old_count, previous = self.crossings[i]
-                if [count,crossing] == self.crossings[i]:
-                    continue
-                if count != old_count+1 or not max(self.agreed_tick,190) < crossing <= tick:
-                    self.error = f"Неверная последовательность кругов на такте {tick}."
-                    return
-                duration = crossing - (previous or 190)
-                best = self.laps[i][1]
-                self.laps[i] = [count,min(best,duration) if best else duration]
-            self.agreed_tick = tick
-            self.crossings = laps
-            self.last = cars
-            if kind=="done":
-                self.damage = damage
-                self.cash_units = cash_units
-                self.progress = progress
-            if kind == "checkpoint":
-                del self.checks[tick]
+        elif self.active <= group.keys():
+            self.accept_group(kind, group)
+
+    def accept_group(self, kind, group):
+        tick, _, cars, laps, damage, cash_units, progress = next(iter(group.values()))
+        for i, (count, crossing) in enumerate(laps):
+            old_count, previous = self.crossings[i]
+            if [count,crossing] == self.crossings[i]:
+                continue
+            if count != old_count+1 or not max(self.agreed_tick,190) < crossing <= tick:
+                self.error = f"Неверная последовательность кругов на такте {tick}."
+                return
+            duration = crossing - (previous or 190)
+            best = self.laps[i][1]
+            self.laps[i] = [count,min(best,duration) if best else duration]
+        self.agreed_tick = tick
+        self.crossings = laps
+        self.last = cars
+        if kind == "done":
+            self.damage, self.cash_units, self.progress = damage, cash_units, progress
+        else:
+            del self.checks[tick]
+            if self.forfeited:
+                eligible = [car for car, slot in zip(cars, self.match["slots"])
+                            if slot["name"] not in self.forfeited]
+                # A parked, forfeited car cannot fulfil Dree's four-car finish
+                # condition. Keep the normal five-second finish window for
+                # the remaining field, requiring at least one actual finisher.
+                if sum(car[4] for car in eligible) >= max(1, len(eligible)-1):
+                    if self.finish_window is None:
+                        self.finish_window = tick
+                    if tick - self.finish_window >= 5*TICK_RATE:
+                        self.cutoff_state = next(iter(group.values()))
+                else:
+                    self.finish_window = None
 
     async def run(self):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + 40
-        while len(self.loaded) < len(self.players):
+        while self.active - self.loaded:
             if loop.time() > deadline:
-                raise RuntimeError("Истекло время загрузки трассы на клиенте.")
+                for i in self.active - self.loaded:
+                    self.players[i].writer.close()
+                deadline = loop.time() + 5
             await asyncio.sleep(.025)
         next_tick = loop.time()
         progress = next_tick
-        compact = [p for p in self.players if getattr(p, "compact_ticks", False)]
-        legacy = [p for p in self.players if not getattr(p, "compact_ticks", False)]
         while True:
             if self.error:
                 raise RuntimeError(self.error)
-            if len(self.finished) == len(self.players):
+            if self.abandoned or self.cutoff_state or self.active and self.active <= self.finished.keys():
                 return self.last
             now = loop.time()
+            for i, deadline in list(self.replay_deadlines.items()):
+                if time.monotonic() >= deadline:
+                    self.players[i].writer.close()
+                    del self.replay_deadlines[i]
+            if not self.active:
+                next_tick = progress = now
+                await asyncio.sleep(.025)
+                continue
+            compact = [self.players[i] for i in self.active if getattr(self.players[i], "compact_ticks", False)]
+            legacy = [self.players[i] for i in self.active if not getattr(self.players[i], "compact_ticks", False)]
             # Bound the lead over the slowest engine to fit its local input ring.
-            if self.finished or self.tick - min(self.confirmed) >= 3*TICK_RATE:
+            if self.finished or self.tick - min(self.confirmed[i] for i in self.active) >= 3*TICK_RATE:
                 if compact and self.sent_tick < self.tick:
                     # No additional simulation tick here. Flush a pending run
                     # with exactly the keys that were sampled on its last tick.
@@ -148,7 +283,10 @@ class Race:
                     for player in compact:
                         self.send(player.writer, pending)
                 if now - progress > 12:
-                    raise RuntimeError("Клиент перестал подтверждать такты гонки.")
+                    for i in self.active:
+                        if i not in self.finished and (self.finished or self.tick-self.confirmed[i] >= 3*TICK_RATE):
+                            self.players[i].writer.close()
+                    progress = now
                 next_tick = now
                 await asyncio.sleep(.01)
                 continue

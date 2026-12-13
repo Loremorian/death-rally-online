@@ -38,6 +38,8 @@ class Career:
             CREATE TABLE IF NOT EXISTS career_streaks(name TEXT PRIMARY KEY, wins INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS garage_notices(name TEXT PRIMARY KEY, race TEXT NOT NULL, events TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS supplies(name TEXT, car INTEGER, item TEXT, PRIMARY KEY(name,car,item));
+            CREATE TABLE IF NOT EXISTS race_supplies(match_id TEXT, name TEXT, car INTEGER, item TEXT,
+                PRIMARY KEY(match_id,name,car,item));
             CREATE TABLE IF NOT EXISTS garage(name TEXT,car INTEGER,engine INTEGER NOT NULL DEFAULT 0,
                 tire INTEGER NOT NULL DEFAULT 0,armour INTEGER NOT NULL DEFAULT 0,damage INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(name,car));
@@ -51,6 +53,17 @@ class Career:
             CREATE TABLE IF NOT EXISTS career_history(name TEXT PRIMARY KEY, races INTEGER NOT NULL DEFAULT 0,
                 wrecks INTEGER NOT NULL DEFAULT 0);
         """)
+        # A server restart abandons every in-memory race. A completed race
+        # removes its reservation in the same transaction as its payouts.
+        with db:
+            db.execute("INSERT OR IGNORE INTO supplies SELECT name,car,item FROM race_supplies")
+            db.execute("DELETE FROM race_supplies")
+
+    def return_supplies(self, match_id):
+        with self.db:
+            self.db.execute("""INSERT OR IGNORE INTO supplies
+                SELECT name,car,item FROM race_supplies WHERE match_id=?""",(match_id,))
+            self.db.execute("DELETE FROM race_supplies WHERE match_id=?",(match_id,))
 
     def ensure(self, name):
         if self.db.execute("INSERT OR IGNORE INTO wallets(name) VALUES(?)",(name,)).rowcount:
@@ -153,15 +166,16 @@ class Career:
         money, = self.db.execute("SELECT money FROM wallets WHERE name=?",(name,)).fetchone()
         return dict(earned=payout,pickups=0 if reset else pickups,damage=damage,game_over=reset,money=money,bonus=bonus)
 
-    def society(self,match,cars):
-        ordered = sorted(zip(cars,match["slots"]),key=lambda pair:pair[0][3])
+    def society(self,match,cars,forfeited=()):
+        ordered = sorted(((car,slot) for car,slot in zip(cars,match["slots"]) if slot["name"] not in forfeited),
+                         key=lambda pair:pair[0][3])
         names = [slot["name"] for _,slot in ordered]
         for i,name in enumerate(names):
             for other in names[i+1:]:
                 a,b = sorted((name,other))
                 self.db.execute("""INSERT INTO duels VALUES(?,?,?,?) ON CONFLICT(a,b) DO UPDATE SET
                     ahead=ahead+excluded.ahead,behind=behind+excluded.behind""",(a,b,a==name,b==name))
-        if len(names)>1 and ordered[0][0][4]:
+        if len(names)>1 and ordered[0][0][3] == 1 and ordered[0][0][4]:
             self.db.execute("INSERT INTO editions(match,track,winner,runner,mode) VALUES(?,?,?,?,?)",
                             (match["id"],match["settings"]["track"],names[0],names[1],match.get("mode","arcade")))
 
@@ -184,7 +198,10 @@ class Career:
         self.db.execute("INSERT INTO server_counts VALUES(1,?) ON CONFLICT(id) DO UPDATE SET peak=max(peak,excluded.peak)",(online,))
 
     def stats(self,online):
-        con=self.db
+        return self.read_stats(self.db,online)
+
+    @staticmethod
+    def read_stats(con,online):
         rich=con.execute("SELECT w.name,w.money FROM wallets w JOIN career_history USING(name) ORDER BY money DESC,name LIMIT 1").fetchone()
         poor=con.execute("SELECT w.name,w.money FROM wallets w JOIN career_history USING(name) ORDER BY money,name LIMIT 1").fetchone()
         wreck=con.execute("SELECT name,wrecks FROM career_history WHERE wrecks>0 ORDER BY wrecks DESC,name LIMIT 1").fetchone()

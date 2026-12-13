@@ -1,5 +1,6 @@
 #pragma once
 #include "engine.hpp"
+#include "dx_presenter.hpp"
 #include "../race_windows_input.h"
 #include <windowsx.h>
 #include <commctrl.h>
@@ -117,7 +118,32 @@ inline wstring lan_ip() {
         }
     return ip.empty() ? L"LAN не подключена" : L"LAN  " + ip;
 }
+class DiagnosticLog {
+    bool enabled = false;
+public:
+    int latency = -1;
+    void enable(bool value) {
+        if (enabled == value) return;
+        enabled = value;
+        if (enabled) write("diagnostics enabled");
+    }
+    void write(const string &message) const {
+        if (!enabled) return;
+        std::error_code ec;
+        const auto directory = profile().parent_path();
+        fs::create_directories(directory,ec);
+        auto file = directory / L"client-debug.log";
+        auto size = fs::file_size(file,ec);
+        const auto mode = !ec && size >= 1024*1024 ? std::ios::trunc : std::ios::app;
+        std::ofstream log(file,mode);
+        const auto now = std::chrono::system_clock::now().time_since_epoch();
+        log << std::chrono::duration_cast<std::chrono::seconds>(now).count() << " " << message << '\n';
+    }
+};
+
 class RaceView {
+    std::vector<uint32_t> results;
+    bool resultsPending=false;
     static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         auto self = (RaceView *)GetWindowLongPtrW(h, GWLP_USERDATA);
         if (msg == WM_NCCREATE) {
@@ -128,6 +154,18 @@ class RaceView {
         if (!self)
             return DefWindowProcW(h, msg, w, l);
         switch (msg) {
+        case WM_ENTERSIZEMOVE:
+            self->moving=true;
+            return 0;
+        case WM_EXITSIZEMOVE:
+            self->moving=false;
+            return 0;
+        case WM_DISPLAYCHANGE:
+            self->updateRefreshRate(true);
+            break;
+        case WM_MOVE:
+            self->updateRefreshRate(false);
+            break;
         case WM_SETCURSOR:
             if (self->full && LOWORD(l)==HTCLIENT && GetForegroundWindow()==h) {
                 SetCursor(nullptr);
@@ -148,6 +186,19 @@ class RaceView {
         }
         case WM_ERASEBKGND:
             return 1;
+        case WM_PRINT:
+            if (self->dx && self->engine.shown && (l&PRF_CLIENT)) {
+                RECT window{};
+                POINT top{};
+                GetWindowRect(h,&window);
+                ClientToScreen(h,&top);
+                int saved=SaveDC((HDC)w);
+                OffsetViewportOrgEx((HDC)w,top.x-window.left,top.y-window.top,nullptr);
+                SendMessageW(h,WM_PRINTCLIENT,w,l);
+                RestoreDC((HDC)w,saved);
+                return 0;
+            }
+            break;
         case WM_PRINTCLIENT:
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -155,19 +206,60 @@ class RaceView {
             int saved = SaveDC(dc);
             RECT r;
             GetClientRect(h, &r);
-            const int unit=std::min(r.right/4,r.bottom/3);
-            const int height=self->engine.widescreen()?std::min(int(r.bottom),MulDiv(r.right,9,16)):unit*3;
-            const int width=self->engine.widescreen()?std::min(int(r.right),MulDiv(height,16,9)):unit*4;
+            const int ax=self->engine.aspectWidth(), ay=self->engine.aspectHeight();
+            const int height=std::min(int(r.bottom),MulDiv(r.right,ay,ax));
+            const int width=std::min(int(r.right),MulDiv(height,ax,ay));
             const int x=(r.right-width)/2, y=(r.bottom-height)/2;
-            if (self->engine.shown) {
+            if (self->engine.shown && width>0 && height>0) {
+                const auto started=Clock::now();
                 SetStretchBltMode(dc, COLORONCOLOR);
                 BITMAPINFO info{};
-                int sourceWidth=self->engine.frameWidth()*self->engine.displayScale();
-                int sourceHeight=DRMP_FRAME_HEIGHT*self->engine.displayScale();
+                const int scale=self->engine.displayScale();
+                const int sourceWidth=self->engine.frameWidth()*scale, sourceHeight=DRMP_FRAME_HEIGHT*scale;
+                bool racing=self->results.empty();
+                const auto *pixels=racing?self->engine.displayPixels():self->results.data();
+                if (self->dx) {
+                    HRESULT hr=self->dx->render(pixels,r.right,r.bottom,x,y,width,height,racing && self->showFps?self->fps:-1);
+                    if (msg==WM_PRINTCLIENT) {
+                        size_t colors=0;
+                        bool printed=SUCCEEDED(hr) && self->dx->print(dc,colors);
+                        self->diagnostics.write("D3D11 readback right_colors="+std::to_string(colors));
+                        if (printed) {
+                            RestoreDC(dc,saved);
+                            return 0;
+                        }
+                    } else {
+                        if (SUCCEEDED(hr)) hr=self->dx->present();
+                        if (SUCCEEDED(hr) || hr==DXGI_ERROR_WAS_STILL_DRAWING) {
+                            if (!racing) self->resultsPending=hr==DXGI_ERROR_WAS_STILL_DRAWING;
+                            else if (hr==DXGI_ERROR_WAS_STILL_DRAWING) ++self->queueBusy;
+                            else {
+                                if (hr==DXGI_STATUS_OCCLUDED) ++self->occluded;
+                                self->countPaint(Clock::now()-started,width,height);
+                            }
+                            RestoreDC(dc,saved);
+                            if (msg==WM_PAINT) EndPaint(h,&ps);
+                            return 0;
+                        }
+                        self->diagnostics.write("renderer=GDI fallback=present hr="+std::to_string(hr));
+                        self->dx.reset();
+                    }
+                }
                 info.bmiHeader={sizeof(BITMAPINFOHEADER),sourceWidth,-sourceHeight,1,32,BI_RGB};
-                StretchDIBits(dc,x,y,width,height,0,0,sourceWidth,sourceHeight,self->engine.displayPixels(),
+                StretchDIBits(dc,x,y,width,height,0,0,sourceWidth,sourceHeight,pixels,
                               &info,DIB_RGB_COLORS,SRCCOPY);
-                if(msg==WM_PAINT) self->countPaint();
+                if (!racing) self->resultsPending=false;
+                else if (msg==WM_PAINT)
+                    self->countPaint(Clock::now()-started,width,height);
+                if (racing && self->showFps) {
+                    RECT badge{x+width-90,y+4,x+width-4,y+24};
+                    FillRect(dc,&badge,(HBRUSH)GetStockObject(BLACK_BRUSH));
+                    SetBkMode(dc,TRANSPARENT);
+                    SetTextColor(dc,RGB(247,184,110));
+                    SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+                    auto value=std::to_wstring(self->fps)+L" FPS ";
+                    DrawTextW(dc,value.c_str(),-1,&badge,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+                }
                 ExcludeClipRect(dc, x, y, x + width, y + height);
             }
             FillRect(dc, &r, (HBRUSH)GetStockObject(BLACK_BRUSH));
@@ -183,7 +275,7 @@ class RaceView {
             return 0;
         }
         case WM_GETMINMAXINFO: {
-            RECT r{0, 0, self->engine.widescreen()?427:320, 240};
+            RECT r{0, 0, MulDiv(240,self->engine.aspectWidth(),self->engine.aspectHeight()), 240};
             AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
             ((MINMAXINFO *)l)->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
             return 0;
@@ -196,10 +288,9 @@ class RaceView {
             auto &r = *(RECT *)l;
             int bw = border.right - border.left, bh = border.bottom - border.top;
             const bool vertical=w==WMSZ_TOP || w==WMSZ_BOTTOM;
-            const int unit=std::max(80L,vertical?(r.bottom-r.top-bh+1)/3:(r.right-r.left-bw+2)/4);
-            const int height=self->engine.widescreen()?
-                std::max(240,vertical?int(r.bottom-r.top-bh):MulDiv(r.right-r.left-bw,9,16)):unit*3;
-            const int width=self->engine.widescreen()?MulDiv(height,16,9):unit*4;
+            const int ax=self->engine.aspectWidth(), ay=self->engine.aspectHeight();
+            const int height=std::max(240,vertical?int(r.bottom-r.top-bh):MulDiv(r.right-r.left-bw,ay,ax));
+            const int width=MulDiv(height,ax,ay);
             if (w == WMSZ_LEFT || w == WMSZ_TOPLEFT || w == WMSZ_BOTTOMLEFT)
                 r.left = r.right - width - bw;
             else
@@ -257,16 +348,55 @@ class RaceView {
     std::set<int> pressed;
     int keys = 0;
     wstring baseTitle;
-    int painted=0;
-    std::chrono::steady_clock::time_point fpsStart=std::chrono::steady_clock::now();
-    void countPaint() {
+    using Clock=std::chrono::steady_clock;
+    const bool showFps;
+    DiagnosticLog &diagnostics;
+    std::unique_ptr<DxPresenter> dx;
+    int queueBusy=0, occluded=0;
+    HMONITOR displayMonitor = nullptr;
+    int refreshRate = 165;
+    void updateRefreshRate(bool force) {
+        auto monitor=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+        if (monitor==displayMonitor && !force) return;
+        displayMonitor=monitor;
+        MONITORINFOEXW info{};
+        info.cbSize=sizeof(info);
+        DEVMODEW mode{};
+        mode.dmSize=sizeof(mode);
+        refreshRate=165;
+        if (GetMonitorInfoW(monitor,&info) && EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)
+            && mode.dmDisplayFrequency>1)
+            refreshRate=std::clamp(int(mode.dmDisplayFrequency),24,360);
+    }
+    int painted=0, fps=0, windowsMeasured=0, slowestFps=0;
+    double longestPaint=0., longestPresentGap=0.;
+    Clock::time_point fpsStart=Clock::now(), lastPaint{};
+    void countPaint(Clock::duration duration,int width,int height) {
         ++painted;
-        auto now=std::chrono::steady_clock::now();
+        longestPaint=std::max(longestPaint,std::chrono::duration<double,std::milli>(duration).count());
+        auto now=Clock::now();
+        if (lastPaint!=Clock::time_point{})
+            longestPresentGap=std::max(longestPresentGap,std::chrono::duration<double,std::milli>(now-lastPaint).count());
+        lastPaint=now;
         double seconds=std::chrono::duration<double>(now-fpsStart).count();
-        if(seconds>=1) {
-            label(hwnd,baseTitle+L"  ·  "+std::to_wstring(int(painted/seconds+.5))+L" FPS");
-            fpsStart=now; painted=0;
-        }
+        if (seconds<1) return;
+        fps=int(painted/seconds+.5);
+        // Keep the title useful for automated checks and the corner overlay optional.
+        label(hwnd,baseTitle+L"  ·  "+std::to_wstring(fps)+L" FPS");
+        painted=0; fpsStart=now;
+        slowestFps=windowsMeasured ? std::min(slowestFps,fps) : fps;
+        if (++windowsMeasured < 5) return;
+        std::ostringstream line;
+        line << "race frames tick=" << engine.shown << " fps=" << fps
+             << " min_fps=" << slowestFps << " worst_paint_ms=" << std::fixed << std::setprecision(1) << longestPaint
+             << " worst_present_gap_ms=" << longestPresentGap << " worst_frame_gap_ms=" << engine.takeLongestFrameGap()
+             << " skipped_frames=" << engine.takeSkippedFrames()
+             << " renderer=" << (dx?"D3D11":"GDI") << " queue_busy=" << std::exchange(queueBusy,0)
+             << " occluded=" << std::exchange(occluded,0)
+             << " viewport=" << width << "x" << height << " limit_fps=" << refreshRate
+             << " ping_ms=" << diagnostics.latency;
+        diagnostics.write(line.str());
+        windowsMeasured=0; longestPaint=longestPresentGap=0.;
     }
     void controls() {
         int mask = 0;
@@ -334,7 +464,52 @@ class RaceView {
 public:
     HWND hwnd = nullptr;
     bool full = false;
+    bool moving = false;
     Engine &engine;
+    void retryResults() {
+        if(!resultsPending || IsIconic(hwnd)) return;
+        InvalidateRect(hwnd,nullptr,FALSE);
+        UpdateWindow(hwnd);
+    }
+    // Draw once, then use the same framebuffer for D3D11, GDI and window resizes.
+    void showResults(const std::function<void(HDC,int,int)> &draw) {
+        int w=engine.frameWidth()*engine.displayScale(), h=DRMP_FRAME_HEIGHT*engine.displayScale();
+        results.resize(w*h);
+        BITMAPINFO info{};
+        info.bmiHeader={sizeof(BITMAPINFOHEADER),w,-h,1,32,BI_RGB};
+        void *pixels=nullptr;
+        HDC dc=CreateCompatibleDC(nullptr);
+        HBITMAP image=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+        if(dc && image) {
+            auto old=SelectObject(dc,image);
+            draw(dc,w,h);
+            GdiFlush();
+            memcpy(results.data(),pixels,results.size()*sizeof(uint32_t));
+            SelectObject(dc,old);
+            resultsPending=true;
+        } else results.clear();
+        if(image) DeleteObject(image);
+        if(dc) DeleteDC(dc);
+        retryResults();
+    }
+    void nextDemoTrack(const wstring &title) {
+        results.clear();
+        resultsPending=false;
+        baseTitle=title;
+        label(hwnd,title);
+        painted=fps=windowsMeasured=slowestFps=queueBusy=occluded=0;
+        longestPaint=longestPresentGap=0.;
+        fpsStart=Clock::now();
+        lastPaint=Clock::time_point{};
+    }
+    int presentationHz() const { return refreshRate; }
+    // Sample the single shared frame more often than 70 Hz even on slow displays.
+    int pollsPerFrame() const { return (140+refreshRate-1)/refreshRate; }
+    int pollPhase=0;
+    bool paintDue() {
+        if (moving || ++pollPhase>=pollsPerFrame()) { pollPhase=0; return true; }
+        return false;
+    }
     wstring loading;
     std::function<void(int)> input;
     std::function<void()> leave;
@@ -345,9 +520,11 @@ public:
         race_cursor(hwnd,false);
         ShowWindow(hwnd,SW_HIDE);
     }
-    RaceView(Engine &eng, wstring title, wstring message, std::function<void(int)> keys, std::function<void()> quit)
-        : engine(eng), loading(std::move(message)), input(keys), leave(quit) {
+    RaceView(Engine &eng, bool overlay, bool useDx, DiagnosticLog &log, wstring title, wstring message, std::function<void(int)> keys, std::function<void()> quit)
+        : showFps(overlay), diagnostics(log), engine(eng), loading(std::move(message)), input(keys), leave(quit) {
         baseTitle=title;
+        diagnostics.write("race started aspect=" + std::to_string(engine.aspectWidth()) + ":" +
+                          std::to_string(engine.aspectHeight()) + " scale=" + std::to_string(engine.displayScale()));
         WNDCLASSW wc{};
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.lpfnWndProc = proc;
@@ -355,7 +532,7 @@ public:
         wc.hIcon = rallyIcon(false);
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         RegisterClassW(&wc);
-        RECT r{0, 0, engine.widescreen()?854:640, 480};
+        RECT r{0, 0, MulDiv(480,engine.aspectWidth(),engine.aspectHeight()), 480};
         AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
         require(CreateWindowW(wc.lpszClassName, title.c_str(), WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                               CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance,
@@ -364,8 +541,8 @@ public:
         setRallyIcons(hwnd);
         bool f = false;
         ShowWindow(hwnd, SW_SHOW);
-        restore_pos(hwnd, engine.widescreen()?L"race_wide":L"race", &f);
-        if(engine.widescreen() && pref(L"race_wide").empty()) {
+        restore_pos(hwnd, engine.windowPreference(), &f);
+        if(engine.aspectWidth()!=4 && pref(engine.windowPreference()).empty()) {
             std::wistringstream saved(pref(L"race"));
             RECT old{};
             int zoom=0, full=0;
@@ -373,15 +550,24 @@ public:
         }
         if (f)
             toggle();
+        updateRefreshRate(true);
+        if (useDx) {
+            dx=std::make_unique<DxPresenter>();
+            int scale=engine.displayScale();
+            if (!dx->open(hwnd,engine.frameWidth()*scale,DRMP_FRAME_HEIGHT*scale)) dx.reset();
+        }
+        diagnostics.write(dx?"renderer=D3D11 vsync=1":useDx?"renderer=GDI fallback=init":"renderer=GDI");
         SetForegroundWindow(hwnd);
         SetFocus(hwnd);
     }
     ~RaceView() {
+        dx.reset();
+        diagnostics.write("race window closed tick=" + std::to_string(engine.shown));
         if (hwnd) {
             race_input_focus(nullptr);
             race_cursor(hwnd,false);
             try {
-                store_pos(hwnd,engine.widescreen()?L"race_wide":L"race",full,full?&normal:nullptr);
+                store_pos(hwnd,engine.windowPreference(),full,full?&normal:nullptr);
             } catch (...) {
             }
             DestroyWindow(hwnd);

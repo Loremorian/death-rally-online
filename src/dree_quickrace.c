@@ -19,7 +19,7 @@ void drmp_restore_window(int);
 int extractFromBpa(char *, void *, char *);
 long long recalculateSDLTicks_43C740(void);
 
-extern int drmp_humans;
+extern int drmp_humans, drmp_demo;
 extern int framesAfterEndRaceOrCrash_4AA508;
 extern float drvdat_4796A0[256], trxDRVDat_501280[2048];
 void drmp_net_open(void);
@@ -31,7 +31,7 @@ int drmp_unlimited_mines, drmp_unlimited_turbo;
 extern FMUSIC_MODULE *musicModule;
 
 float drmp_steering_factor(int driver, unsigned char zone) {
-    int humans = drmp_humans ? drmp_humans : 1;
+    int humans = drmp_demo ? 0 : (drmp_humans ? drmp_humans : 1);
     if (legacy_bot_steering && driver >= humans) {
         /* Dree copied from float 400. Its zero-initialized buffer extended
            beyond the 512 floats actually present in the track file. */
@@ -182,7 +182,7 @@ int drmp_dree_quickrace(void) {
     extractFromBpa("MENU.BPA", rival_colors, "CARCOL.PAL");
     for (i = 0; i < 4; ++i) {
         RaceParticipant *p = &raceParticipant[i];
-        int bot = i >= (drmp_humans ? drmp_humans : 1);
+        int bot = drmp_demo || i >= (drmp_humans ? drmp_humans : 1);
         p->carType = car;
         if (!bot) {
             char key[] = "DRMP_NAME0";
@@ -195,7 +195,7 @@ int drmp_dree_quickrace(void) {
             p->tire = tire;
             p->armour = armour;
         } else {
-            int model = bot_cars[i - (drmp_humans ? drmp_humans : 1)];
+            int model = drmp_demo && i == 0 ? car : bot_cars[i - (drmp_humans ? drmp_humans : 1)];
             p->carType = model >= 0 ? model : bot_car >= 0 ? bot_car : car;
             if (!custom_grid) rival_ids[i] = pick_classic_rival(p->carType, order, used);
             int rival = rival_ids[i];
@@ -215,7 +215,7 @@ int drmp_dree_quickrace(void) {
         if (equipment[i] & 1) p->mines=8;
         p->rocket = !!(equipment[i] & 4);
         if (p->damage < sabotage_damage[i]) p->damage=sabotage_damage[i];
-        p->difficulty = i < (drmp_humans ? drmp_humans : 1) ? 3 : 1;
+        p->difficulty = bot ? 1 : 3;
         if (p->carType == 6) {
             p->engine = p->tire = p->armour = 0;
             p->difficulty = 1; /* Original armed Adversary, medium difficulty. */
@@ -229,7 +229,7 @@ int drmp_dree_quickrace(void) {
         diagnosticLog("GRID slot=%d name=%s model=%d engine=%d tires=%d armor=%d rgb=%d,%d,%d",
                       i, p->name, p->carType, p->engine, p->tire, p->armour, p->r, p->g, p->b);
     }
-    diagnosticLog("DRMP quick race: track=%d car=%d laps=%d bots=%d", track, car, laps, 4-(drmp_humans ? drmp_humans : 1));
+    diagnosticLog("DRMP quick race: track=%d car=%d laps=%d bots=%d", track, car, laps, drmp_demo ? 4 : 4-(drmp_humans ? drmp_humans : 1));
     diagnosticLog("Player upgrades: engine=%d tires=%d armour=%d", engine, tire, armour);
     diagnosticLog("Bot mechanics: %s", legacy_bot_steering ? "Dree" : "Like original");
     startRace(0, 4);

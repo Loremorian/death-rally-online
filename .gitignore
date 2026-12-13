@@ -2,6 +2,7 @@ Drally-OfWin/
 upstream/
 tools/
 build/
+/output/names/
 runtime/
 Client/
 Server/
@@ -19,6 +20,7 @@ __pycache__/
 *.pem
 *.key
 *.ini
+!/scripts/setup-graphics.ini
 drmp-*/
 .ssh/
 deploy-private/

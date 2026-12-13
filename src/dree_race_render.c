@@ -5,28 +5,28 @@
 
 /* The track light table maps palette indices, not light intensities.
    Neighbouring triangles and intersecting beams share one light pass. */
-extern int drmp_view_width;
+extern int drmp_view_width, drmp_view_stride;
 extern int dword_464F14, leftMenuInRaceWidth_456AA0;
 extern int drmp_enhanced_graphics;
 
 /* The start lights and finish flag both slide out through the top right. */
 int drmp_draw_race_banner(int image, int slide)
 {
-    enum { width = 80, height = 60, left_pad = 96, stride = 512 };
+    enum { width = 80, height = 60, left_pad = 96 };
     int destination = dword_464F14 + left_pad + drmp_view_width - width + slide;
     /* The classic blitter copies the whole sprite into the right padding.
        The wide camera has only 21 spare columns, so clip at its edge. */
     int columns = drmp_view_width == DRMP_CLASSIC_WIDTH ? width : width - slide;
     if (columns > 0) {
         for (int row = 0; row < height; ++row)
-            memcpy((void *)(uintptr_t)(destination + row * stride),
+            memcpy((void *)(uintptr_t)(destination + row * drmp_view_stride),
                    (const void *)(uintptr_t)(image + row * width), columns);
     }
-    return destination + height * stride;
+    return destination + height * drmp_view_stride;
 }
 
-static uint8_t lit[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
-DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+static uint8_t lit[DRMP_FRAME_HEIGHT][DRMP_ULTRA_WIDTH];
+DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_ULTRA_WIDTH];
 static const uint8_t *soft_table;
 static int soft_left, soft_top, soft_right, soft_bottom;
 
@@ -67,7 +67,7 @@ static void apply_soft_coverage(int shade)
     const int bottom=soft_bottom<DRMP_FRAME_HEIGHT?soft_bottom+1:soft_bottom;
     for (int y=top; y<bottom; ++y) {
         const uint8_t *prev=lit[y>0?y-1:y], *mid=lit[y], *next=lit[y+1<DRMP_FRAME_HEIGHT?y+1:y];
-        uint8_t *row=(uint8_t *)(uintptr_t)dword_464F14+96+512*y;
+        uint8_t *row=(uint8_t *)(uintptr_t)dword_464F14+96+drmp_view_stride*y;
         for (int x=left; x<right; ++x) {
             const int a=x>leftMenuInRaceWidth_456AA0?x-1:x, b=x+1<drmp_view_width?x+1:x;
             const int coverage=prev[a]+2*prev[x]+prev[b]+2*(mid[a]+2*mid[x]+mid[b])+
@@ -139,7 +139,7 @@ int drmp_headlight_triangle(uint8_t *buffer, const uint8_t *table,
         int b = edge_x(p[mid],p[mid+1],y);
         int left = a < b ? a : b;
         if (left < leftMenuInRaceWidth_456AA0) left = leftMenuInRaceWidth_456AA0;
-        headlight_span(buffer+96+512*y,y,left,a>b?a:b,table);
+        headlight_span(buffer+96+drmp_view_stride*y,y,left,a>b?a:b,table);
     }
     return 0;
 }
@@ -164,7 +164,7 @@ void drmp_draw_mine_explosions(void)
             if (frame < 5 && x >= 8 && x + 8 < drmp_view_width && y >= 8 && y + 8 < 200) {
                 const uint8_t *sprite = (const uint8_t *)blowiBpk + 256 * frame;
                 for (int dy = 0; dy < 16; ++dy) {
-                    uint8_t *dst = (uint8_t *)(uintptr_t)dword_464F14 + 96 + 512*(y-8+dy) + x-8;
+                    uint8_t *dst = (uint8_t *)(uintptr_t)dword_464F14 + 96 + drmp_view_stride*(y-8+dy) + x-8;
                     for (int dx = 0; dx < 16; ++dx) {
                         uint8_t color = sprite[dy*16+dx];
                         if (color) dst[dx] = color;

@@ -9,7 +9,7 @@
 #include "race_frame.h"
 
 int dword_464F14, circuitImageOffsetX_456ABC, circuitImageOffsetY_456AC0;
-int drmp_view_width=DRMP_CLASSIC_WIDTH, drmp_enhanced_graphics;
+int drmp_view_width=DRMP_CLASSIC_WIDTH, drmp_view_stride=512, drmp_enhanced_graphics;
 int leftMenuInRaceWidth_456AA0, deployedMines_464F60, trxLITTab_4A9EE0[257];
 int trxSHA1Bpk_50E718, dword_481BE8, dword_46ECE4, dword_50EF20, dword_50351C;
 int dword_4A8A80, dword_4A6AD0, dword_4A7A4C, raceEffectiveHalfWidth_445014, raceEffectiveHalfHeight_44501C;
@@ -20,7 +20,7 @@ int refreshScreenWithDelay(void) { return tick; }
 void drmp_begin_headlights(void);
 void drmp_finish_headlights(void);
 void drmp_finish_shadows(void);
-extern DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+extern DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_ULTRA_WIDTH];
 extern int trxVARJOTab_466F00[257];
 void drmp_draw_mine_explosions(void);
 int iluminateTriangle_43D530(int,int,int,int,int,int,int);
@@ -53,7 +53,7 @@ static void soft_edges(void)
 {
     unsigned char *light=(unsigned char *)trxLITTab_4A9EE0;
     unsigned char *shadow=(unsigned char *)trxVARJOTab_466F00;
-    static DrmpPostFx recorded[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+    static DrmpPostFx recorded[DRMP_FRAME_HEIGHT][DRMP_ULTRA_WIDTH];
     dword_464F14=(int)(intptr_t)screen;
     drmp_enhanced_graphics=1;
     leftMenuInRaceWidth_456AA0=64;

@@ -39,7 +39,6 @@ class Room:
         self.clear_rematch()
         self.players: dict[str, Player] = {}
         self.asset_hash = assets
-        self.race_tasks = set()
         self.state = "waiting"
         self.countdown = countdown
         self.settings = {**validate(dict(track=track, laps=laps, car=car, engine=0, tire=0, armour=0,
@@ -48,10 +47,16 @@ class Room:
         self.settings_ack = None
         self.race = None
         self.race_task = None
+        self.settling = False
 
     @property
     def host_id(self):
         return next(iter(self.players), None)
+
+    @property
+    def finish_locked(self):
+        return bool(self.race and (self.settling or self.race.finished or self.race.cutoff_state
+                                   or self.race.abandoned))
 
     @staticmethod
     def send(writer, message):
@@ -147,34 +152,42 @@ class Room:
             if random_grid:
                 for slot, gear in zip(slots, equipment):
                     slot.update(gear)
+            match_id = secrets.token_hex(8)
             if self.meet:
-                self.apply_supplies(slots)
+                self.apply_supplies(slots, match_id)
             for slot, color in zip(slots, grid_colors([p.color for p in self.players.values()])):
                 slot["color"] = color
             self.state = "racing"
             if self.meet:
                 cfg["pickup_value"]=PICKUP_VALUE[self.tier]
-            match = {"type": "match", "id": secrets.token_hex(8), "seed": secrets.randbits(31),
+            match = {"type": "match", "id": match_id, "seed": secrets.randbits(31),
                             "assets": self.asset_hash, "settings": cfg, "slots": slots,
                             "network_gameplay": True,"mode":self.mode,"tier":self.tier}
             log.info("race_start room=%s match=%s seed=%s slots=%s settings=%s", self.id, match["id"], match["seed"], slots, self.settings)
             self.race = Race(match, self.players.values(), self.send)
+            if self.meet:
+                self.hub.career_busy.update((p.name, match_id) for p in self.players.values())
             self.broadcast(match)
             self.race_task = asyncio.create_task(self.run_race(self.race))
-            self.race_tasks.add(self.race_task)
-            self.race_task.add_done_callback(self.race_tasks.discard)
+            # The last driver may leave before the career replay finishes.
+            # Keep the task alive even when its room disappears from the directory.
+            self.hub.race_tasks.add(self.race_task)
+            self.race_task.add_done_callback(self.hub.race_tasks.discard)
             self.broadcast(self.roster())
         finally:
             if self.start_task is asyncio.current_task():
                 self.start_task = None
 
-    def apply_supplies(self, slots):
+    def apply_supplies(self, slots, match_id):
         career=self.hub.db.career
         with career.db:
             for slot in slots:
                 if slot["kind"] == "human":
                     model=slot["loadout"]["car"]
                     slot["supplies"]=career.equipped(slot["name"],model)
+                    career.db.execute("""INSERT INTO race_supplies
+                        SELECT ?,name,car,item FROM supplies WHERE name=? AND car=?""",
+                        (match_id,slot["name"],model))
                     career.db.execute("DELETE FROM supplies WHERE name=? AND car=?",(slot["name"],model))
             # Online ranking uses wins. Break ties by car class and classic grid rank.
             def priority(slot):
@@ -187,17 +200,30 @@ class Room:
                     target=max((s for s in slots if s is not buyer),key=priority)
                     target["sabotage_damage"]=max(target.get("sabotage_damage",0),25+secrets.randbelow(25))
 
+    def release_career(self, race):
+        if self.meet:
+            for p in race.players:
+                if self.hub.career_busy.get(p.name) == race.match["id"]:
+                    del self.hub.career_busy[p.name]
+            self.hub.db.career.return_supplies(race.match["id"])
+
     def stop_race(self):
         if self.race_task:
+            self.release_career(self.race)
             self.race_task.cancel()
             self.race_task = None
             self.race = None
+            self.settling = False
 
     async def run_race(self, race):
         try:
             cars = await race.run()
+            self.settling = True
             cars, receipts = await self.hub.record(self, race, cars)
-            self.previous = race.match if self.mode == "arcade" else None
+            if race.abandoned:
+                return
+            unchanged_grid = len(self.players) == len(race.players)
+            self.previous = race.match if self.mode == "arcade" and unchanged_grid else None
             if self.meet:
                 self.meet.next_board(self)
             for p in self.players.values():
@@ -211,10 +237,16 @@ class Room:
             self.broadcast({"type": "race_error", "message": str(exc)})
         finally:
             if self.race is race:
+                self.release_career(race)
+                if self.meet and race.abandoned:
+                    self.meet.next_board(self)
                 self.race = self.race_task = None
+                self.settling = False
                 self.state = "waiting"
-                for p in self.players.values():
+                for p in list(self.players.values()):
                     p.ready = False
+                    if p.name in self.hub.reservations:
+                        self.hub.leave(p)
                 self.broadcast(self.roster())
 
     def action(self, player, message):
@@ -235,9 +267,14 @@ class Room:
             keys = message.get("keys")
             if message.get("id") != self.race.match["id"] or type(keys) is not int or not 0 <= keys < 128:
                 raise ValueError("Invalid race input")
-            self.race.keys[self.race.players.index(player)] = keys
+            index = self.race.players.index(player)
+            if index in self.race.active and not self.settling:
+                self.race.keys[index] = keys
+            elif index in self.race.catching_up and not self.settling:
+                self.race.pending_keys[index] = keys
         elif kind in {"loaded", "checkpoint", "done"} and self.race:
-            self.race.report(player, message)
+            if not self.settling:
+                self.race.report(player, message)
         elif kind == "paint" and self.state == "waiting":
             value = message.get("paint")
             if type(value) is not int or not 0<=value<=255:
@@ -297,12 +334,16 @@ class Room:
         elif kind == "reset":
             if player.id != self.host_id:
                 raise ValueError("Only the host can reset")
+            if self.finish_locked or (self.meet and self.race and self.race.tick > 190):
+                raise ValueError("Гонку уже нельзя сбросить.")
             self.stop_race()
             self.clear_rematch()
             self.cancel_start()
             self.state = "waiting"
-            for participant in self.players.values():
+            for participant in list(self.players.values()):
                 participant.ready = False
+                if participant.name in self.hub.reservations:
+                    self.hub.leave(participant)
             self.broadcast(self.roster())
         else:
             raise ValueError("Command not available in current state")

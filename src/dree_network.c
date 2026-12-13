@@ -9,6 +9,7 @@
 #include "race/powerup.h"
 #include "sfx/sound.h"
 #include "race_frame.h"
+int drawLeftRaceBar_414220(void);
 
 #define HISTORY 256
 #define CHECK_INTERVAL 70
@@ -31,8 +32,9 @@ typedef struct {
     uint32_t palette[256];
     unsigned char pixels[320*200];
     int32_t damage[4], cash_units[4], progress[4];
-    unsigned char wide_pixels[DRMP_FRAME_HEIGHT*DRMP_WIDE_WIDTH];
-    DrmpPostFx post_fx[DRMP_FRAME_HEIGHT*DRMP_WIDE_WIDTH];
+    unsigned char wide_pixels[DRMP_FRAME_HEIGHT*DRMP_ULTRA_WIDTH];
+    DrmpPostFx post_fx[DRMP_FRAME_HEIGHT*DRMP_ULTRA_WIDTH];
+    DrmpMotion motion;
 } RaceMemory;
 
 extern RaceParticipantIngame raceParticipantIngame[4];
@@ -42,16 +44,21 @@ extern int deployedMines_464F60, circuitVaiZones_4A685C;
 extern int dword_464F14, raceEffectiveWidth_445010, raceEffectiveHalfWidth_445014;
 extern int leftMenuInRaceWidth_456AA0;
 static RaceMemory *memory;
+static int motion_enabled;
+static DrmpMotion layers;
 static int slot;
-static int widescreen, classic_width, classic_half_width;
+static int camera_width, classic_width, classic_half_width;
+static int classic_buffer;
+static unsigned char ultra_buffer[768 * (DRMP_FRAME_HEIGHT + 48)];
+int drmp_view_stride = 512;
 int drmp_view_width = DRMP_CLASSIC_WIDTH;
 int drmp_enhanced_graphics;
-extern DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_WIDE_WIDTH];
+extern DrmpPostFx drmp_post_fx[DRMP_FRAME_HEIGHT][DRMP_ULTRA_WIDTH];
 static unsigned seed;
 static HANDLE parent;
 static unsigned char keys[4];
 static LONGLONG tick_period, next_frame;
-int drmp_humans, drmp_clock;
+int drmp_humans, drmp_clock, drmp_demo;
 static int32_t laps[4][2];
 
 void drmp_lap_crossed(int car, int frame) {
@@ -69,15 +76,21 @@ void drmp_net_open(void) {
     slot = atoi(getenv("DRMP_SLOT"));
     seed = (unsigned)atoi(getenv("DRMP_SEED"));
     if (drmp_humans < 1 || drmp_humans > 4 || slot < 0 || slot >= drmp_humans) exit(2);
+    const char *demo = getenv("DRMP_DEMO");
+    drmp_demo = demo && !strcmp(demo,"1") && drmp_humans == 1 && slot == 0;
     parent = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)atoi(getenv("DRMP_PARENT")));
     HANDLE handle = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name);
     if (!handle || !parent) exit(3);
     const char *wide = getenv("DRMP_WIDESCREEN");
-    widescreen = wide && !strcmp(wide, "1");
+    camera_width = wide && !strcmp(wide, "2") ? DRMP_ULTRA_WIDTH :
+        wide && !strcmp(wide, "1") ? DRMP_WIDE_WIDTH : DRMP_CLASSIC_WIDTH;
     const char *enhanced = getenv("DRMP_ENHANCED_GRAPHICS");
     drmp_enhanced_graphics = enhanced && !strcmp(enhanced,"1");
-    size_t view_size = drmp_enhanced_graphics ? sizeof(RaceMemory) :
-        widescreen ? offsetof(RaceMemory,post_fx) : offsetof(RaceMemory,wide_pixels);
+    const char *motion = getenv("DRMP_MOTION");
+    motion_enabled = drmp_enhanced_graphics && motion && !strcmp(motion,"1");
+    size_t view_size = motion_enabled ? sizeof(RaceMemory) :
+        drmp_enhanced_graphics ? offsetof(RaceMemory,motion) :
+        camera_width != DRMP_CLASSIC_WIDTH ? offsetof(RaceMemory,post_fx) : offsetof(RaceMemory,wide_pixels);
     memory = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, view_size);
     CloseHandle(handle);
     if (!memory) exit(3);
@@ -119,22 +132,40 @@ void drmp_next_tick(void) {
 }
 
 void drmp_input(int index) {
-    if (!memory || index < 0 || index >= 16) return;
+    if (!memory || drmp_demo || index < 0 || index >= 16) return;
     for (int car = 0; car < drmp_humans; ++car)
         raceParticipantIngame[car].dword_4A7D20[index] = keys[car];
 }
 
 void drmp_camera_begin(void) {
+    if (drmp_demo && (raceParticipant2[slot].damageBar_4A6898 <= 0 ||
+                      raceParticipantIngame[slot].hasFinishedTheRace_4A7E0C)) {
+        int best = 5;
+        for (int i=0; i<4; ++i) {
+            int place = raceParticipantIngame[i].racePosition_4A7E09;
+            if (raceParticipant2[i].damageBar_4A6898 > 0 &&
+                !raceParticipantIngame[i].hasFinishedTheRace_4A7E0C && place < best) {
+                best = place;
+                slot = i;
+            }
+        }
+    }
     if (memory) userRaceOrder_4A9EA8 = slot;
-    if (widescreen) {
+    if (camera_width > DRMP_CLASSIC_WIDTH) {
         classic_width = raceEffectiveWidth_445010;
         classic_half_width = raceEffectiveHalfWidth_445014;
-        drmp_view_width = DRMP_WIDE_WIDTH;
-        raceEffectiveWidth_445010 = DRMP_WIDE_WIDTH - leftMenuInRaceWidth_456AA0;
+        drmp_view_width = camera_width;
+        raceEffectiveWidth_445010 = camera_width - leftMenuInRaceWidth_456AA0;
         raceEffectiveHalfWidth_445014 = raceEffectiveWidth_445010 / 2;
         /* Reclaim 32 pixels from the original 96-pixel left pad. This keeps
            the visible 427-pixel row, plus its right pad, within stride 512. */
-        dword_464F14 -= 32;
+        classic_buffer = dword_464F14;
+        if (camera_width == DRMP_ULTRA_WIDTH) {
+            drmp_view_stride = 768;
+            dword_464F14 = (int)(uintptr_t)(ultra_buffer + 24*drmp_view_stride);
+        } else {
+            dword_464F14 -= 32;
+        }
     }
 }
 
@@ -148,36 +179,109 @@ static int clamp_pixel(int value, int first, int last) {
     return value<first ? first : value>last ? last : value;
 }
 
+/* Keep the original HUD's packed offsets and blitters on its 512-byte surface. */
+void drmp_draw_large_hud(void) {
+    if (drmp_view_stride == 512) {
+        drawLeftRaceBar_414220();
+        return;
+    }
+    const int surface = dword_464F14, stride = drmp_view_stride;
+    dword_464F14 = classic_buffer;
+    drmp_view_stride = 512;
+    drawLeftRaceBar_414220();
+    dword_464F14 = surface;
+    drmp_view_stride = stride;
+    for (int y=0; y<DRMP_FRAME_HEIGHT; ++y)
+        memcpy((void *)(uintptr_t)(surface + 96 + stride*y),
+               (const void *)(uintptr_t)(classic_buffer + 96 + 512*y), leftMenuInRaceWidth_456AA0);
+}
+
 static void capture_wide_frame(void) {
     const unsigned char *source = (const unsigned char *)(uintptr_t)dword_464F14 + 96;
-    const int hud = leftMenuInRaceWidth_456AA0;
+    const int hud = leftMenuInRaceWidth_456AA0, width = camera_width;
     /* The network race times the effect on each car. The old global flag
        belongs to Dree's transition effect and stays clear on this path. */
     const int warped = raceParticipantIngame[slot].mushroomPendingTime_4A8050 > 0;
-    int vertical[DRMP_WIDE_WIDTH];
+    int vertical[DRMP_ULTRA_WIDTH];
     const double phase = drmp_clock*0.12;
     if (warped)
-        for (int x=hud; x<DRMP_WIDE_WIDTH; ++x)
+        for (int x=hud; x<width; ++x)
             vertical[x]=(int)(6.0*sin(x*0.074-phase));
     for (int y=0; y<DRMP_FRAME_HEIGHT; ++y) {
-        const unsigned char *row = source + 512*y;
-        unsigned char *out = memory->wide_pixels + DRMP_WIDE_WIDTH*y;
+        const unsigned char *row = source + drmp_view_stride*y;
+        unsigned char *out = memory->wide_pixels + width*y;
         if (!warped) {
-            memcpy(out,row,DRMP_WIDE_WIDTH);
+            memcpy(out,row,width);
         } else {
             int horizontal=(int)(9.0*sin(y*0.083+phase));
             memcpy(out,row,hud);
-            for (int x=hud; x<DRMP_WIDE_WIDTH; ++x) {
-                int sx=clamp_pixel(x+horizontal,hud,DRMP_WIDE_WIDTH-1);
+            for (int x=hud; x<width; ++x) {
+                int sx=clamp_pixel(x+horizontal,hud,width-1);
                 int sy=clamp_pixel(y+vertical[x],0,DRMP_FRAME_HEIGHT-1);
-                out[x]=source[512*sy+sx];
+                out[x]=source[drmp_view_stride*sy+sx];
             }
         }
     }
-    dword_464F14 += 32;
+    dword_464F14 = classic_buffer;
+    drmp_view_stride = 512;
     raceEffectiveWidth_445010 = classic_width;
     raceEffectiveHalfWidth_445014 = classic_half_width;
     drmp_view_width = DRMP_CLASSIC_WIDTH;
+}
+
+/* Called after the headlight pass and before the first car. Save only the
+   underlying road covered by each non-transparent sprite pixel. */
+void drmp_capture_road(void) {
+    if (!motion_enabled) return;
+    extern int circuitImageOffsetX_456ABC, circuitImageOffsetY_456AC0;
+    extern void *participantCarBpk_5034FC;
+    layers.valid = !raceParticipantIngame[slot].mushroomPendingTime_4A8050 &&
+                   leftMenuInRaceWidth_456AA0 == 64;
+    if (!layers.valid) return;
+    layers.camera_x = circuitImageOffsetX_456ABC;
+    layers.camera_y = circuitImageOffsetY_456AC0;
+    const unsigned char *screen=(const unsigned char *)(uintptr_t)dword_464F14+96;
+    for (int i=0;i<4;i++) {
+        const RaceParticipantIngame *p=&raceParticipantIngame[i];
+        DrmpCarLayer *layer=&layers.car[i];
+        layer->x=p->inScreenPositionX_4A7D04;
+        layer->y=p->inScreenPositionY_4A7D08;
+        memset(layer->mask,0,sizeof(layer->mask));
+        if (layer->x<=44 || layer->x>=camera_width+20 || layer->y<=-20 || layer->y>=220) continue;
+        const unsigned char *sprite=(const unsigned char *)participantCarBpk_5034FC+p->participantBpkOffser_4A7D10;
+        for (int y=0;y<40;++y) {
+            int sy=layer->y+y-20;
+            if ((unsigned)sy>=200) continue;
+            for (int x=0;x<40;++x) {
+                int sx=layer->x+x-20, j=y*40+x;
+                if (sx<64 || sx>=camera_width || !sprite[j]) continue;
+                layer->mask[j]=sprite[j];
+                layer->road[j]=screen[sy*drmp_view_stride+sx];
+            }
+        }
+    }
+}
+
+static void publish_motion(void) {
+    extern int trxVARJOTab_466F00[257];
+    const unsigned char *shadow=(const unsigned char *)trxVARJOTab_466F00;
+    const unsigned char *pixels=camera_width==320 ? memory->pixels : memory->wide_pixels;
+    if (raceParticipantIngame[slot].mushroomPendingTime_4A8050>0) layers.valid=0;
+    if (layers.valid) for(int i=0;i<4;i++) {
+        DrmpCarLayer *layer=&layers.car[i];
+        for(int j=0;j<DRMP_CAR_AREA;j++) {
+            unsigned char index=layer->mask[j];
+            if(!index) continue;
+            int x=layer->x+j%40-20, y=layer->y+j/40-20;
+            unsigned char final=pixels[y*camera_width+x];
+            /* Keep scenery and effects drawn over the car in the world layer. */
+            if (final!=index) {
+                if (final==shadow[index]) layer->road[j]=shadow[layer->road[j]];
+                else layer->mask[j]=0;
+            }
+        }
+    }
+    memory->motion=layers;
 }
 
 void drmp_camera_end(void) {
@@ -232,7 +336,8 @@ void drmp_camera_end(void) {
                 memcpy(memory->post_fx+y*width,drmp_post_fx[y],sizeof(DrmpPostFx)*width);
         }
     }
-    if (widescreen) capture_wide_frame();
+    if (camera_width > DRMP_CLASSIC_WIDTH) capture_wide_frame();
+    if (motion_enabled) publish_motion();
     InterlockedIncrement(&memory->sequence);
     InterlockedExchange(&memory->completed, drmp_clock);
     if (framesAfterEndRaceOrCrash_4AA508 > 300)

@@ -10,12 +10,14 @@ from .career import Career, PRIZES, PICKUP_VALUE
 
 class Accounts:
     def __init__(self, path):
+        self.path = path
         self.db = sqlite3.connect(path)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS players(name TEXT PRIMARY KEY, salt BLOB NOT NULL,
                 verifier BLOB NOT NULL, wins INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS finishes(id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS abandoned_races(id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS portraits(name TEXT PRIMARY KEY, avatar INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS classic_rivals(name TEXT PRIMARY KEY,
                 wins INTEGER NOT NULL DEFAULT 0, former_player_alias TEXT);
@@ -112,7 +114,19 @@ class Accounts:
             self.db.execute("INSERT INTO portraits VALUES(?,?) ON CONFLICT(name) DO UPDATE SET avatar=excluded.avatar",
                             (name, avatar))
 
-    def finish(self, match, cars, laps, damage=None, cash_units=None, progress=None):
+    def abandon(self, match, damage):
+        """All humans left after the lights. Charge damage once without a ranked finish."""
+        with self.db:
+            if self.db.execute("SELECT 1 FROM finishes WHERE id=?", (match["id"],)).fetchone():
+                return
+            if not self.db.execute("INSERT OR IGNORE INTO abandoned_races VALUES(?)", (match["id"],)).rowcount:
+                return
+            self.db.execute("DELETE FROM race_supplies WHERE match_id=?", (match["id"],))
+            for i, slot in enumerate(match["slots"]):
+                if slot["kind"] == "human":
+                    self.career.settle(slot["name"], slot["loadout"]["car"], damage[i], 0)
+
+    def finish(self, match, cars, laps, damage=None, cash_units=None, progress=None, *, forfeited=()):
         cfg = match["settings"]
         if cfg.get("unlimited_mines") or cfg.get("unlimited_turbo"):
             return {}
@@ -121,12 +135,19 @@ class Accounts:
         receipts = {}
         previous_bests = {}
         with self.db:
+            if self.db.execute("SELECT 1 FROM abandoned_races WHERE id=?", (match["id"],)).fetchone():
+                return receipts
             if not self.db.execute("INSERT OR IGNORE INTO finishes VALUES(?)", (match["id"],)).rowcount:
                 return receipts
-            self.career.society(match,cars)
+            self.db.execute("DELETE FROM race_supplies WHERE match_id=?", (match["id"],))
+            self.career.society(match,cars,forfeited)
             for index, (slot, car, (count, best)) in enumerate(zip(match["slots"], cars, laps)):
                 model = slot.get("loadout",cfg)["car"]
                 bot = slot["kind"] == "bot"
+                if not bot and slot["name"] in forfeited:
+                    if match.get("mode") == "career":
+                        self.career.settle(slot["name"], model, damage[index], 0)
+                    continue
                 if bot:
                     individual = cfg.get("bot_cars", [-1]*3)[bot_index]
                     common = cfg.get("bot_car", -1)

@@ -42,7 +42,9 @@ Join the [community discussions](https://github.com/Loremorian/death-rally-onlin
 
 Install the Windows client or extract the portable ZIP, then launch `DreeClient.exe`. Both downloads include the game files. Join the public server or enter the address of your own. [Downloads](https://github.com/Loremorian/death-rally-online/releases) · [Setup and controls](docs/QUICKSTART.md) · [Original game](https://store.steampowered.com/app/358270/Death_Rally_Classic/)
 
-In **Graphics**, turn on **16:9 display support** to see more of the track horizontally or **Enhanced graphics** to soften headlights, shadows and scene edges while keeping the dashboard sharp. Both settings are off by default and apply from the next race.
+**Want to watch the old rivals race?** Choose **DEMO (Bots Play)** outside a room. Four drivers race across ten shuffled circuits, with random upgrades and a chance of seeing the Adversary. The standings show their portraits between races. Press **Esc** to return to the lobby.
+
+In **Graphics**, choose **4:3, 16:9 or 21:9**. A fresh Windows installation starts in 4:3 with **×2 rendering, smooth motion and DirectX 11 with VSync**. Portable starts in classic mode with GDI. Both keep your saved choices. The FPS counter and debug logs start off.
 
 ## Build and fork
 

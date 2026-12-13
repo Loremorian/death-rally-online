@@ -41,7 +41,7 @@ def window(pid, cls):
             return hwnd
 
 
-def capture(hwnd, filename=None):
+def capture(hwnd, filename=None, *, client_area=False):
     from PIL import Image
     gdi = c.WinDLL("gdi32")
     for fn in ("CreateCompatibleDC", "CreateCompatibleBitmap", "SelectObject"):
@@ -56,14 +56,17 @@ def capture(hwnd, filename=None):
     user.ReleaseDC.argtypes = [w.HWND,w.HDC]
     user.GetWindowDC.restype = w.HDC
     r = w.RECT()
-    user.GetWindowRect(hwnd, c.byref(r))
+    (user.GetClientRect if client_area else user.GetWindowRect)(hwnd, c.byref(r))
     width, height = r.right-r.left, r.bottom-r.top
     dc = user.GetWindowDC(hwnd)
     mem = gdi.CreateCompatibleDC(dc)
     bitmap = gdi.CreateCompatibleBitmap(dc, width, height)
     old = gdi.SelectObject(mem, bitmap)
     try:
-        assert user.PrintWindow(hwnd, mem, 0)
+        if client_area:
+            user.SendMessageW(hwnd,0x0318,mem,4)  # WM_PRINTCLIENT, including DXGI readback
+        else:
+            assert user.PrintWindow(hwnd, mem, 0)
         gdi.SelectObject(mem, old)
         import struct
         info = struct.pack("<IiiHHIIiiII",40,width,-height,1,32,0,0,0,0,0,0)
@@ -77,6 +80,49 @@ def capture(hwnd, filename=None):
         gdi.DeleteObject(bitmap)
         gdi.DeleteDC(mem)
         user.ReleaseDC(hwnd,dc)
+
+
+async def check_standings(client, filename, race=None):
+    """Find all four photos and check their source palettes in finish order."""
+    from PIL import Image
+    hwnd=client.hwnd
+    window_rect,area,origin=w.RECT(),w.RECT(),w.POINT()
+    user.GetWindowRect(hwnd,c.byref(window_rect))
+    user.GetClientRect(hwnd,c.byref(area))
+    user.ClientToScreen(hwnd,c.byref(origin))
+    # PrintWindow may catch the owner-drawn button mid-paint on a hidden desktop.
+    button=w.RECT()
+    user.GetWindowRect(client.control(43),c.byref(button))
+    box=(button.left-window_rect.left,button.top-window_rect.top,
+         button.right-window_rect.left,button.bottom-window_rect.top)
+    def painted():
+        frame=capture(hwnd)
+        return frame if len(set(frame.crop(box).getdata()))>5 else None
+    screen=await until(painted,"finish button painted",3)
+    screen.save(filename)
+    scale=min(area.right/1032,area.bottom/698)
+    x=origin.x-window_rect.left+(area.right-round(1032*scale))//2+round(352*scale)
+    y=origin.y-window_rect.top+(area.bottom-round(698*scale))//2
+    expected={}
+    if race:
+        guests=Image.open(ROOT/"src/native/guest-portraits.bmp").convert("RGB")
+        atlas=client.runtime/"previews/menu.bmp"
+        menu=Image.open(atlas).convert("RGB") if atlas.is_file() else None
+        for driver,car in zip(race.match["slots"],race.classified_cars(race.last)):
+            if driver["kind"]=="human":
+                left=64*driver["avatar"]
+                expected[car[3]]=set(guests.crop((left,0,left+64,64)).getdata())
+            elif menu:
+                row,col=divmod(driver["rival"],10)
+                left,top=col*64,552+row*64
+                expected[car[3]]=set(menu.crop((left,top,left+64,top+64)).getdata())
+    for i in range(4):
+        top=y+round((181+i*80)*scale)
+        size=round(74*scale)
+        colors=set(screen.crop((x+3,top+3,x+size-3,top+size-3)).getdata())
+        assert len(colors)>12, ("missing finish portrait",i+1)
+        if i+1 in expected:
+            assert colors<=expected[i+1], ("wrong finish portrait",i+1)
 
 
 def paint_fps(camera):
@@ -97,13 +143,18 @@ async def until(predicate, label, seconds=18):
 
 
 class Client:
-    def __init__(self, profile, exe, port, pin, index):
+    def __init__(self, profile, exe, port, pin, index, *, initial_scale=None, use_profile=False):
         address = f"127.0.0.1:{port}"
         self.name = f"NATIVE{index}"
+        self.runtime=exe.parent
         self.ini = profile / "DreeRally/client.ini"
-        self.ini.parent.mkdir(parents=True)
-        key = client_auth.pref_key("127.0.0.1", port)
-        self.ini.write_text(f"[client]\naddress={address}\nnickname={self.name}\n{key}={pin or ''}\n", encoding="utf-16")
+        if not use_profile:
+            self.ini.parent.mkdir(parents=True)
+            key = client_auth.pref_key("127.0.0.1", port)
+            prefs = f"[client]\naddress={address}\nnickname={self.name}\n{key}={pin or ''}\n"
+            if initial_scale is not None:
+                prefs += f"graphics_scale={initial_scale}\n"
+            self.ini.write_text(prefs, encoding="utf-16")
         self.proc = subprocess.Popen([exe], env={**os.environ, "LOCALAPPDATA":str(profile)})
         self.hwnd = None
 
@@ -181,7 +232,7 @@ async def check_turbo_and_mine(hwnd,race):
 
 async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=False,adversary=False,random_grid=False,finish_session=False,check_fullscreen=True):
     manifest = json.loads((exe.parent/"assets.json").read_text())
-    hub = Service(countdown=.1,assets=manifest["sha256"])
+    hub = Service(countdown=.1,assets=manifest["sha256"],runtime=exe.parent)
     clients = []
     verification_started = asyncio.Event()
     allow_finish = asyncio.Event()
@@ -189,7 +240,7 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
         check_result = hub.verifier.check
         async def delayed_check(race):
             verification_started.set()
-            await asyncio.wait_for(allow_finish.wait(), 12)
+            await asyncio.wait_for(allow_finish.wait(), 30)
             return await check_result(race)
         hub.verifier.check = delayed_check
     legacy = None
@@ -203,20 +254,39 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         try:
             for index in range(count-int(mixed)):
-                client = Client(Path(folder)/str(index),exe,public_port,hub.fingerprint if count>1 else None,index)
+                initial_scale = (None,4,8)[index] if graphics else None
+                client = Client(Path(folder)/str(index),exe,public_port,hub.fingerprint if count>1 else None,index,
+                                initial_scale=initial_scale)
                 clients.append(client)
                 await client.open()
                 if graphics:
                     client.click(148)
-                    assert client.caption(149).startswith("☐")
-                    assert client.caption(150).startswith("☐")
-                    if index == 1:
-                        client.click(149)
-                        client.click(150)
-                        assert client.caption(149).startswith("☑")
-                        assert client.caption(150).startswith("☑")
+                    def checked(control):
+                        return user.SendMessageW(client.control(control),0xF0,0,0)==1
+                    assert checked(149) and checked(153 if index else 152)
+                    assert not checked(158) and not checked(159)
+                    assert not any(user.GetDlgItem(client.hwnd, ident) for ident in (154,155))
+                    if index:
+                        assert "graphics_scale=2" in client.ini.read_text("utf-16")
+                        client.click(149+index)
+                        client.click(152)
+                        assert checked(152) and not checked(153)
+                        client.click(153)
+                        assert checked(149+index) and not checked(149)
+                        assert checked(153) and not checked(152)
+                        client.click(156)
+                        client.click(157)
+                        client.click(159)
+                        assert checked(159) and "smooth_motion=1" in client.ini.read_text("utf-16")
+                        client.click(158)
+                        assert checked(158)
+                        if index==2 or "--require-dx" not in sys.argv:
+                            client.click(158)
+                            assert not checked(158)
                         prefs=client.ini.read_text("utf-16")
-                        assert "graphics_widescreen=1" in prefs and "graphics_enhanced=1" in prefs
+                        assert f"directx11={int(index==1 and '--require-dx' in sys.argv)}" in prefs
+                        assert f"graphics_aspect={index}" in prefs and "graphics_scale=2" in prefs
+                        assert "show_fps=1" in prefs and "debug_logs=1" in prefs
                     client.click(26)
                 rect = w.RECT()
                 user.GetClientRect(client.hwnd, c.byref(rect))
@@ -244,6 +314,18 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 client.click(14)
                 await until(lambda: client.name in hub.online, "login")
                 await until(lambda: "Registered" in client.caption(49), "registration beside nickname")
+                if graphics:
+                    def bounds(control):
+                        rect=w.RECT()
+                        assert user.GetWindowRect(client.control(control),c.byref(rect))
+                        return rect
+                    gfx,disconnect=bounds(148),bounds(14)
+                    assert user.IsWindowVisible(client.control(148)) and gfx.right < disconnect.left
+                    assert gfx.top==disconnect.top
+                    assert bounds(68).bottom < bounds(49).top
+                    client.click(148)
+                    assert user.IsWindowVisible(client.control(149))
+                    client.click(26)
                 await until(lambda: client.caption(48).endswith(" ms"), "server ping")
                 if wan:
                     assert int(client.caption(48).split()[1]) >= 80, client.caption(48)
@@ -265,14 +347,20 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                     if adversary:
                         client.click(126)
                         await until(lambda: room.settings["car"] == 6, "Adversary car")
-                    client.combo(50,3)
+                    # Let the combo dispatch its own selection notifications.
+                    # Otherwise a lobby acknowledgement can land between CB_SETCURSEL
+                    # and the synthetic WM_COMMAND and restore the old index.
+                    for key in (0x24,0x28,0x28,0x28):
+                        user.SendMessageW(client.control(50),0x100,key,1)
+                        user.SendMessageW(client.control(50),0x101,key,0xc0000001)
                     await until(lambda: room.settings["bot_cars"][0]==2,"bot car")
                     client.click(53)
                     await until(lambda:room.settings["bot_same"]==1,"same car")
                     assert not user.IsWindowEnabled(client.control(50))
                     client.click(53)
                     await until(lambda:room.settings["bot_same"]==0,"auto restored")
-                    client.combo(32,0)
+                    user.SendMessageW(client.control(32),0x100,0x24,1)  # Home, one atomic selection
+                    user.SendMessageW(client.control(32),0x101,0x24,0xc0000001)
                     await until(lambda: room.settings["laps"]==1,"one lap")
                     if fun:
                         assert all(user.IsWindowVisible(client.control(i)) for i in (85,86,22))
@@ -322,11 +410,18 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 room.send = meter
             for client in clients:
                 await until(lambda: user.IsWindowVisible(client.control(22)), "roster")
-                client.click(22)
+                if graphics:
+                    user.PostMessageW(client.hwnd,0x100,13,0)
+                    await until(lambda:hub.online[client.name].ready,"Enter readies driver")
+                else:
+                    client.click(22)
             await until(room.all_ready,"ready")
             if count<4:
                 await until(lambda:user.IsWindowEnabled(clients[0].control(23)),"start enabled")
-                clients[0].click(23)
+                if graphics:
+                    user.PostMessageW(clients[0].hwnd,0x100,13,0)
+                else:
+                    clients[0].click(23)
             current = await until(lambda:room.race,"race starts")
             cameras = [await until(lambda:window(client.proc.pid,"DreeRaceNative"),"race window") for client in clients]
             for client, camera in zip(clients, cameras):
@@ -369,7 +464,7 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 for index,camera in enumerate(cameras):
                     size=w.RECT()
                     user.GetClientRect(camera,c.byref(size))
-                    ax,ay=(4,3) if index==0 else (16,9)
+                    ax,ay=((4,3),(16,9),(21,9))[index]
                     assert abs(size.right*ay-size.bottom*ax)<=ay,(size.right,size.bottom)
                     capture(camera,ROOT/"build"/f"race-{ax}x{ay}.png")
                 camera=cameras[1]
@@ -377,14 +472,63 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 user.SendMessageW(camera,0x104,13,1<<29)
                 assert user.GetWindowLongW(camera,-16)!=style
                 await asyncio.sleep(2)
-                full=capture(camera,ROOT/"build/race-wide-fullscreen.png")
+                log=clients[1].ini.parent/"client-debug.log"
+                dx="--require-dx" in sys.argv
+                full=capture(camera,None if dx else ROOT/"build/race-wide-fullscreen.png",client_area=dx)
                 print(f"Enhanced fullscreen: {paint_fps(camera)} paint FPS",flush=True)
                 if full.width*9==full.height*16:
-                    right=full.crop((full.width-64,100,full.width,full.height-100))
-                    assert len(right.getcolors(1_000_000)) > 12,"black bar at right in fullscreen"
+                    if dx:
+                        probes=[s for s in log.read_text(encoding="utf-8").splitlines() if "D3D11 readback" in s]
+                        assert probes and int(probes[-1].split("=")[-1])>12,probes
+                        print(probes[-1],flush=True)
+                    else:
+                        right=full.crop((full.width-64,100,full.width,full.height-100))
+                        assert len(right.getcolors(1_000_000)) > 12,"black bar at right in fullscreen"
                 user.SendMessageW(camera,0x104,13,1<<29)
                 assert user.GetWindowLongW(camera,-16)==style
-                print("PASS classic and enhanced cameras in one race, widescreen fullscreen and saved preferences.",flush=True)
+                before=current.tick
+                user.PostMessageW(camera,0x112,0xF010,0)  # SC_MOVE, keyboard mode
+                try:
+                    await asyncio.sleep(4.5)
+                    assert current.tick-before>=265 and min(current.confirmed)>=before+185, (before,current.tick,current.confirmed)
+                finally:
+                    user.PostMessageW(camera,0x100,13,0)
+                print("PASS checkpoints during interactive move",before,current.tick,current.confirmed,flush=True)
+                if "--long-graphics" in sys.argv:
+                    ultra=cameras[2]
+                    ultra_style=user.GetWindowLongW(ultra,-16)
+                    user.SendMessageW(ultra,0x104,13,1<<29)
+                    assert user.GetWindowLongW(ultra,-16)!=ultra_style
+                    samples=[]
+                    for _ in range(6):
+                        await asyncio.sleep(5)
+                        samples.append([paint_fps(camera) for camera in cameras])
+                        assert not current.error and room.race is current
+                    user.SendMessageW(ultra,0x104,13,1<<29)
+                    assert user.GetWindowLongW(ultra,-16)==ultra_style
+                    print(f"Graphics FPS samples (classic window, ×2 window, ×2 fullscreen): {samples}",flush=True)
+                for client in clients[1:]:
+                    log=client.ini.parent/"client-debug.log"
+                    await until(lambda:log.is_file() and "worst_paint_ms=" in log.read_text(encoding="utf-8"),"frame samples")
+                    lines=log.read_text(encoding="utf-8").splitlines()
+                    assert any(" scale=2" in line for line in lines)
+                    samples=[line for line in lines if "worst_paint_ms=" in line]
+                    assert all("worst_present_gap_ms=" in line and "worst_frame_gap_ms=" in line for line in samples)
+                    def metrics(line):
+                        return dict(part.split("=",1) for part in line.split() if "=" in part)
+                    if client is clients[1] and dx:
+                        print("Requested DX11:",[s for s in lines if "renderer=" in s and "fps=" not in s],flush=True)
+                        assert metrics(samples[-1])["renderer"]=="D3D11",samples[-1]
+                        assert any("D3D11 readback" in s for s in lines)
+                    else:
+                        assert metrics(samples[-1])["renderer"]=="GDI"
+                    if "--long-graphics" in sys.argv:
+                        print(samples[-1],flush=True)
+                        stable=[metrics(s) for s in samples[3:]]
+                        assert stable
+                        assert all(float(s["worst_present_gap_ms"])<100 and int(s["skipped_frames"])<15
+                                   and int(s["min_fps"])>=.70*int(s["limit_fps"]) for s in stable),stable
+                print("PASS 4:3, 16:9 and 21:9 in one race, keyboard start, graphics controls and diagnostics.",flush=True)
             if count == 1 and check_fullscreen:
                 style=user.GetWindowLongW(cameras[0],-16)
                 print("Network window paint FPS:",paint_fps(cameras[0]),flush=True)
@@ -411,6 +555,16 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 assert hub.members.get(session_id) is room
                 hub.action(host,dict(type="leave",race=current.match["id"]))
                 assert hub.members.get(session_id) is room
+                if "--rejoin-finish" in sys.argv:
+                    hub.reconnect_seconds=.1
+                    host.writer.close()
+                    await until(lambda:host.name in hub.reservations and user.IsWindowVisible(client.control(12)),"lost connection")
+                    await asyncio.sleep(.3)
+                    assert room.settling and host.name in hub.reservations
+                    client.text(12,"Native password 8")
+                    client.click(14)
+                    await until(lambda:host.name in hub.online and user.IsWindowVisible(client.control(22)),"pending result login")
+                    assert not window(client.proc.pid,"DreeRaceNative")
                 allow_finish.set()
             if count==1:
                 async with asyncio.timeout(130):
@@ -447,7 +601,8 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                     assert not hub.db.career.news()["stories"] and not hub.db.leaders(1,0)["laps"]
                     print("PASS inline Fun settings, finish, no human or bot stats.",flush=True)
                     return
-                capture(client.hwnd, ROOT/"build/native-results.png")
+                await until(lambda:client.caption(43)=="Back to lobby","finish actions")
+                await check_standings(client, ROOT/"build/native-results.png",current)
                 client.click(43)
             else:
                 assert not user.IsWindowVisible(client.control(43))
@@ -511,6 +666,100 @@ async def race(count, mixed, exe, screenshot=None, wan=False,fun=False,graphics=
                 await proxy.close()
 
 
+async def check_graphics_defaults(exe, installed):
+    assert (exe.parent/"setup-graphics.ini").is_file()==installed
+    with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
+        profile=Path(folder)
+        for first in (True,False):
+            client=Client(profile,exe,27960,None,0,use_profile=True)
+            try:
+                await client.open()
+                client.click(148)
+                await until(lambda:user.IsWindowVisible(client.control(153)),"graphics page")
+                def checked(ident):
+                    return user.SendMessageW(client.control(ident),0xF0,0,0)==1
+                enhanced=installed if first else not installed
+                assert checked(149) and checked(153)==enhanced and checked(152)!=enhanced
+                assert checked(158)==enhanced and checked(159)==enhanced
+                assert checked(156)!=first and not checked(157)
+                if first:
+                    capture(client.hwnd, ROOT/("build/setup-graphics.png" if installed else "build/portable-graphics.png"))
+                    if not installed:
+                        client.click(153)
+                    for ident in (159,158,156):
+                        client.click(ident)
+                    if installed:
+                        client.click(152)
+            finally:
+                client.close()
+        print("PASS", "setup" if installed else "portable", "first run and saved graphics after restart")
+
+
+async def check_demo(exe):
+    with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
+        client=Client(Path(folder),exe,27960,None,0)
+        try:
+            await client.open()
+            client.click(148)
+            assert not user.IsWindowEnabled(client.control(159))
+            for ident in (150,153,159,157):
+                client.click(ident)
+            if "--require-dx" in sys.argv:
+                client.click(158)
+            client.click(26)
+            client.combo(32,0)
+            assert client.caption(160)=="DEMO (Bots Play)"
+            capture(client.hwnd, ROOT/"build/demo-lobby.png")
+            client.click(160)
+            camera=await until(lambda:window(client.proc.pid,"DreeRaceNative"),"demo window")
+            await until(lambda:paint_fps(camera),"demo frames")
+            log=client.ini.parent/"client-debug.log"
+            def tracks():
+                return [line.split("track=")[1].split()[0] for line in log.read_text("utf8").splitlines()
+                        if "demo started track=" in line and "bots=4" in line]
+            assert len(tracks())==1
+            await asyncio.sleep(4)
+            capture(camera, ROOT/"build/demo-race.png")
+            user.SendMessageW(camera,0x104,13,1<<29)
+            await until(lambda:"demo standings" in log.read_text("utf8"),"demo podium",185)
+            if "--require-dx" in sys.argv:
+                # PrintWindow may return the old GDI loading screen on a hidden
+                # desktop. Verify the GPU readback separately from the GDI faces.
+                capture(camera,client_area=True)
+                lines=log.read_text("utf8")
+                assert "renderer=D3D11" in lines and "fallback=" not in lines
+                probes=[line for line in lines.split("demo standings")[-1].splitlines()
+                        if "D3D11 readback" in line]
+                assert probes and int(probes[-1].split("=")[-1])>0,probes
+            else:
+                podium=capture(camera, ROOT/"build/demo-podium.png")
+                # 16:9 viewport, 427 source columns. Sample the interior of all four faces.
+                width=min(podium.width,round(podium.height*16/9))
+                height=round(width*9/16)
+                for i in range(4):
+                    x=podium.width//2-round(60*width/427)
+                    y=(podium.height-height)//2+round((61+i*38)*height/200)
+                    dx,dy=width//25,height//14
+                    assert len(set(podium.crop((x-dx,y-dy,x+dx,y+dy)).getdata()))>12, ("portrait",i)
+            await until(lambda:len(tracks())==2,"automatic second demo race",12)
+            assert tracks()[0]!=tracks()[1] and window(client.proc.pid,"DreeRaceNative")==camera
+            await until(lambda:paint_fps(camera),"second demo frames")
+            user.SendMessageW(camera,0x100,27,0)
+            await until(lambda:not window(client.proc.pid,"DreeRaceNative"),"Esc exits demo")
+            assert user.IsWindowEnabled(client.control(160)) and user.IsWindowVisible(client.control(25))
+            assert not user.IsWindowVisible(client.control(43))
+            client.click(25)
+            solo=await until(lambda:window(client.proc.pid,"DreeRaceNative"),"solo after demo")
+            await until(lambda:paint_fps(solo),"solo frames")
+            user.SendMessageW(solo,0x100,27,0)
+            await until(lambda:not window(client.proc.pid,"DreeRaceNative"),"Esc exits solo")
+            assert len(tracks())==2
+            print("PASS four bots, tracks",tracks(),"same window, fullscreen, Esc, solo",flush=True)
+            print(log.read_text("utf8")[-1300:],flush=True)
+        finally:
+            client.close()
+
+
 async def offline_results(exe):
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         client = Client(Path(folder), exe, 27960, None, 0)
@@ -530,7 +779,7 @@ async def offline_results(exe):
                 assert min(samples)>0
             user.SendMessageW(camera,0x104,13,1<<29)
             await until(lambda: user.IsWindowVisible(client.control(43)), "offline finish table", 150)
-            capture(client.hwnd, ROOT/"build/native-offline-results.png")
+            await check_standings(client, ROOT/"build/native-offline-results.png")
             client.click(43)
             await until(lambda: user.IsWindowVisible(client.control(25)), "offline lobby after results")
             print("PASS offline one-lap race + three bots, standings and return to lobby", flush=True)
@@ -540,7 +789,7 @@ async def offline_results(exe):
 
 async def career_ui(exe):
     manifest=json.loads((exe.parent/"assets.json").read_text())
-    hub=Service(countdown=.08,assets=manifest["sha256"],laps=1)
+    hub=Service(countdown=.08,assets=manifest["sha256"],laps=1,runtime=exe.parent)
     port=await hub.listen(port=0)
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         clients=[]
@@ -638,7 +887,13 @@ async def career_ui(exe):
             assert drivers[first.name]["avatar"]==6
             assert not race.error
             print("PASS two native career clients: purchased and upgraded Dervish vs stock Vagabond, matching checkpoints.",flush=True)
-            hub.action(lane.players[lane.host_id],{"type":"reset"})
+            try:
+                hub.action(lane.players[lane.host_id],{"type":"reset"})
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("A live career race cannot be reset to avoid damage")
+            race.error="Test interruption before verified finish"
             await until(lambda:not window(first.proc.pid,"DreeRaceNative"),"first heat ended")
             for cl in clients:
                 if user.IsIconic(cl.hwnd): user.ShowWindow(cl.hwnd,9)
@@ -659,7 +914,7 @@ async def career_ui(exe):
                 raise AssertionError((current.match,current.tick,current.confirmed,current.error,list(hub.online)))
             assert hub.db.profile(first.name)["races"]==1
             await until(lambda:user.IsWindowVisible(first.control(43)),"finish receipt")
-            capture(first.hwnd,ROOT/"build/native-results.png")
+            await check_standings(first,ROOT/"build/native-career-results.png",current)
             assert first.caption(43)=="To workshop"
             user.PostMessageW(first.hwnd,0x100,13,0)
             await until(lambda:user.IsWindowVisible(first.control(110)) or user.IsWindowVisible(first.control(70)),
@@ -686,7 +941,7 @@ async def career_ui(exe):
 
 async def directory(exe, screenshot=None):
     assets = json.loads((exe.parent / "assets.json").read_text())["sha256"]
-    hub = Service(countdown=.1, assets=assets)
+    hub = Service(countdown=.1, assets=assets,runtime=exe.parent)
     port = await hub.listen(port=0)
     peers = []
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as temp:
@@ -740,6 +995,12 @@ async def directory(exe, screenshot=None):
 
 if __name__=="__main__":
     exe = Path(os.environ.get("DRMP_TEST_CLIENT_EXE", ROOT/"Client/DreeClient.exe"))
+    if "--setup-defaults" in sys.argv or "--portable-defaults" in sys.argv:
+        asyncio.run(check_graphics_defaults(exe,"--setup-defaults" in sys.argv))
+        sys.exit(0)
+    if "--demo" in sys.argv:
+        asyncio.run(check_demo(exe))
+        sys.exit(0)
     if "--finish-session" in sys.argv:
         asyncio.run(race(1,False,exe,random_grid=True,finish_session=True,check_fullscreen=False))
         sys.exit(0)
@@ -756,7 +1017,7 @@ if __name__=="__main__":
         asyncio.run(race(1,False,exe))
         sys.exit(0)
     if "--graphics" in sys.argv:
-        asyncio.run(race(2,False,exe,graphics=True))
+        asyncio.run(race(3,False,exe,graphics=True))
         sys.exit(0)
     if "--career" in sys.argv:
         logging.basicConfig(filename=ROOT/"build/native-career-session.log",level=logging.INFO,filemode="w",encoding="utf-8")

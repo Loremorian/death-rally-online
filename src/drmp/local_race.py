@@ -21,12 +21,13 @@ IMAGE = VISIBLE + STATE.size
 IMAGE_END = IMAGE + 1024 + 320*200
 MAPPING_SIZE = IMAGE_END + 48
 WIDE_WIDTH = 427
-POST_FX = MAPPING_SIZE + WIDE_WIDTH*200
+ULTRA_WIDTH = 560
+POST_FX = MAPPING_SIZE + ULTRA_WIDTH*200
 WORD = struct.Struct("<I")
 
 
 class LocalRace:
-    def __init__(self, runtime, match, slot, *, widescreen=False, enhanced_graphics=False):
+    def __init__(self, runtime, match, slot, *, widescreen=False, enhanced_graphics=False, ultrawide=False):
         self.match = match
         self.accepted = self.shown = self.checked = 0
         self.loaded = self.finished = False
@@ -43,14 +44,15 @@ class LocalRace:
             for folder in ("lang", "mods"):
                 shutil.copytree(runtime / folder, directory / folder)
             key = "Local\\DRMP-" + secrets.token_hex(16)
-            size = POST_FX + WIDE_WIDTH*200*8 if enhanced_graphics else POST_FX if widescreen else MAPPING_SIZE
+            size = POST_FX + ULTRA_WIDTH*200*8 if enhanced_graphics else POST_FX if widescreen or ultrawide else MAPPING_SIZE
             self.memory = self.resources.enter_context(mmap.mmap(-1, size, tagname=key))
             humans = [s for s in match["slots"] if s["kind"] == "human"]
             env = dict(os.environ, SDL_VIDEODRIVER="dummy",
                        DRMP_HUMANS=str(len(humans)), DRMP_SLOT=str(slot), DRMP_PARENT=str(os.getpid()),
                        DRMP_SEED=str(match["seed"]), DRMP_MAPPING=key,
-                       DRMP_WIDESCREEN="1" if widescreen else "0",
-                       DRMP_ENHANCED_GRAPHICS="1" if enhanced_graphics else "0")
+                       DRMP_WIDESCREEN="2" if ultrawide else "1" if widescreen else "0",
+                       DRMP_ENHANCED_GRAPHICS="1" if enhanced_graphics else "0",
+                       DRMP_MOTION="0")  # Native presenter alone requests the optional sprite layers.
             for i, human in enumerate(humans):
                 env[f"DRMP_NAME{i}"] = human["name"].encode("ascii", "replace").decode()[:11]
             cfg = match["settings"]
@@ -122,6 +124,11 @@ class LocalRace:
                     show(self.shown, raw)
         if finish and not self.finished:
             self.finished = True
-            send(dict(type="done", progress=list(struct.unpack_from("<4i",self.memory,IMAGE_END+32)), cash_units=list(struct.unpack_from("<4i",self.memory,IMAGE_END+16)), damage=list(struct.unpack_from("<4i",self.memory,IMAGE_END)), **self.state(VISIBLE)))
+            send(self.finish_report())
         if not self.finished and self.process.poll() is not None and not WORD.unpack_from(self.memory, 12)[0]:
             raise RuntimeError(f"Локальный Dree завершился с кодом {self.process.returncode}.")
+
+    def finish_report(self):
+        return dict(type="done", progress=list(struct.unpack_from("<4i",self.memory,IMAGE_END+32)),
+                    cash_units=list(struct.unpack_from("<4i",self.memory,IMAGE_END+16)),
+                    damage=list(struct.unpack_from("<4i",self.memory,IMAGE_END)), **self.state(VISIBLE))

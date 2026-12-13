@@ -13,6 +13,113 @@ from drmp.race import Race
 
 
 class LobbyTests(unittest.IsolatedAsyncioTestCase):
+    def test_compact_rejoin_preserves_live_tail_and_history(self):
+        from drmp.room import Player
+        players=[Player(str(i),str(i),i,i,"assets",compact_ticks=True) for i in range(2)]
+        streams=[[],[]]
+        def send(i,data):
+            streams[i].extend(json.loads(line) for line in data.splitlines())
+        r=Race({},players,send)
+        r.detach(players[0])
+        expected=[]
+        for t in range(1,353):
+            r.tick=t
+            if t in (1,70,139,140,141,278,349,350):
+                r.keys[1]=t%128
+            r.history.extend(r.keys)
+            expected.append(list(r.keys))
+            packet=r.compact_tick(flush=t%70==0)
+            if packet:
+                send(1,packet)
+        r.agreed_tick=350
+        r.rejoin(players[0])
+        r.pending_keys[0]=17
+        for t in range(0,351,70):
+            r.confirmed[0]=t
+            r.send_history(0)
+        self.assertEqual(r.active,{0,1})
+        self.assertEqual(r.sent_tick,352)
+        r.tick+=1
+        expected.append([17,350%128,0,0])
+        packet=r.compact_tick()
+        for i in range(2):
+            send(i,packet)
+            decoded,held=[],[0]*4
+            for p in streams[i]:
+                self.assertEqual(p["type"],"t")
+                span=p["t"]-len(decoded)
+                self.assertIn(span,(1,2,3))
+                decoded.extend([held]*(span-1))
+                if "k" in p:
+                    held=[(p["k"]>>(7*j))&127 for j in range(4)]
+                decoded.append(held)
+            self.assertEqual(decoded,expected)
+
+    def test_held_keys_resume_only_after_last_history_checkpoint(self):
+        from drmp.room import Room, Player
+        players=[Player(str(i),name,None,i,"assets") for i,name in enumerate(("FIRST","SECOND"))]
+        room=Room(self.service,"id","title")
+        room.state="racing"
+        race=room.race=Race(dict(id="race",settings=dict(laps=3)),players,lambda *_:None)
+        race.tick=race.agreed_tick=350
+        race.history=bytearray(350*4)
+        race.detach(players[0])
+        race.rejoin(players[0])
+        def action(kind,**data):
+            room.action(players[0],dict(type=kind,id="race",**data))
+        action("loaded")
+        action("input",keys=17)
+        action("input",keys=1)
+        for t in range(70,351,70):
+            self.assertEqual(race.keys[0],0)
+            action("checkpoint",tick=t,hash=1,cars=[[2,2,1,i+1,0] for i in range(4)],laps=[[0,0]]*4)
+        self.assertEqual(race.keys[0],1)
+        self.assertEqual(race.history,bytes(350*4))
+        race.detach(players[0])
+        self.assertEqual(race.keys[0],0)
+
+    async def test_disconnect_during_verification_does_not_change_winner(self):
+        from unittest.mock import AsyncMock
+        from drmp.replay import summary
+        users=[await self.connect(n) for n in ("FIRST","SECOND")]
+        room=self.lobby
+        for player in room.players.values():
+            room.action(player,dict(type="ready",value=True))
+        room.action(next(iter(room.players.values())),dict(type="start"))
+        match=await self.receive(users[0][0],"match")
+        race=room.race
+        stage,release=asyncio.Event(),asyncio.Event()
+        async def verify(r):
+            stage.set()
+            await release.wait()
+            return summary(r)
+        self.service.verifier=AsyncMock()
+        self.service.verifier.check.side_effect=verify
+        self.service.reconnect_seconds=.03
+        race.tick=350
+        race.agreed_tick=350
+        cars=[[1,1,match["settings"]["laps"],i+1,1] for i in range(4)]
+        race.laps=[[match["settings"]["laps"],100] for _ in cars]
+        for i,p in enumerate(race.players):
+            race.confirmed[i]=350
+            race.report(p,dict(type="loaded",id=match["id"]))
+            race.report(p,dict(type="done",tick=350,id=match["id"],hash=5,cars=cars,laps=[[0,0]]*4))
+        await asyncio.wait_for(stage.wait(),2)
+        with self.assertRaises(ValueError):
+            room.action(race.players[0],dict(type="reset"))
+        users[0][1].close()
+        async with asyncio.timeout(2):
+            while "FIRST" not in self.service.reservations:
+                await asyncio.sleep(.005)
+        await asyncio.sleep(.09)
+        self.assertFalse(race.forfeited)
+        release.set()
+        finish=await self.receive(users[1][0],"finish")
+        self.assertEqual(finish["cars"],cars)
+        self.assertEqual(self.service.db.profile("FIRST")["wins"],1)
+        self.assertEqual(self.service.db.profile("SECOND")["wins"],0)
+        self.assertFalse(self.service.reservations)
+
     def test_compact_runs_reproduce_every_tick(self):
         race = Race({}, [], None)
         expected, decoded = [], []
@@ -371,6 +478,62 @@ class LobbyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.receive(r, "error"))["type"], "error")
         _, _, welcome = await self.connect("Next")
         self.assertEqual(welcome["type"], "welcome")
+
+
+    async def test_reconnect_replays_inputs_and_expiry_preserves_other_driver(self):
+        first, second = [await self.connect(name) for name in ("FIRST", "SECOND")]
+        for _, writer, _ in (first, second):
+            await self.send(writer, type="ready", value=True)
+        async with asyncio.timeout(2):
+            while not self.lobby.all_ready():
+                await asyncio.sleep(.01)
+        await self.send(first[1], type="start")
+        for reader, writer, _ in (first, second):
+            match = await self.receive(reader, "match")
+            await self.send(writer, type="loaded", id=match["id"])
+        history = [await self.receive(first[0],"tick") for _ in range(10)]
+        first[1].close()
+        async with asyncio.timeout(2):
+            while "FIRST" not in self.service.reservations:
+                await asyncio.sleep(.005)
+        rr, rw, welcome = await self.service.client(self.port, "FIRST", "a"*64, enter=False)
+        self.clients.append((rr, rw))
+        self.assertEqual(welcome["id"], first[2]["id"])
+        self.assertEqual(await self.receive(rr, "match"), match)
+        await self.send(rw, type="loaded", id=match["id"])
+        self.assertEqual([await self.receive(rr,"tick") for _ in history], history)
+        self.assertEqual(self.lobby.race.active, {0, 1})
+        self.service.reconnect_seconds = .05
+        rw.close()
+        async with asyncio.timeout(2):
+            while welcome["id"] in self.service.members:
+                await asyncio.sleep(.01)
+        self.assertEqual(self.lobby.race.active, {1})
+        self.assertEqual(self.lobby.race.forfeited, {"FIRST"})
+        self.assertEqual(self.lobby.race.match["id"], match["id"])
+        while (await self.receive(second[0], "tick"))["tick"] <= history[-1]["tick"]:
+            pass
+
+    async def test_stats_shares_database_read_and_keeps_online_count_live(self):
+        from unittest.mock import patch
+        first = await self.connect("FIRST")
+        second = await self.connect("SECOND")
+        with patch.object(self.service, "read_stats", wraps=self.service.read_stats) as read:
+            for _, w, _ in (first,second):
+                await self.send(w, type="server_stats")
+            for reader, _, _ in (first,second):
+                self.assertEqual((await self.receive(reader,"server_stats"))["online"], 2)
+            second[1].close()
+            async with asyncio.timeout(2):
+                while "SECOND" in self.service.online:
+                    await asyncio.sleep(.01)
+            await self.send(first[1],type="server_stats")
+            self.assertEqual((await self.receive(first[0],"server_stats"))["online"], 1)
+            self.assertEqual(read.call_count, 1)
+            self.service.stats_expiry = 0
+            await self.send(first[1],type="server_stats")
+            await self.receive(first[0],"server_stats")
+            self.assertEqual(read.call_count, 2)
 
 
 if __name__ == "__main__":

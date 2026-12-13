@@ -26,4 +26,14 @@ if __name__ == "__main__":
                         ROOT / "tests/race_render.c", ROOT / "src/dree_race_render.c",
                         SOURCE / "race/lightSystem.c", "-o", exe], check=True, env=env)
         subprocess.run([exe,tables], check=True)
+        motion=Path(temp)/"frame-motion.exe"
+        subprocess.run([compiler,"c++","-target","x86_64-windows-gnu","-std=c++17",
+                        "-I", ROOT/"src", ROOT/"tests/frame_motion.cpp","-o",motion],check=True,env=env)
+        subprocess.run([motion],check=True)
+        from build_client import rival_include
+        grid=Path(temp)/"demo-grid.exe"
+        subprocess.run([compiler,"c++","-target","x86_64-windows-gnu","-std=c++17",
+                        "-I", ROOT/"src","-I",rival_include(),ROOT/"tests/demo_grid.cpp",
+                        ROOT/"src/native/json11/json11.cpp","-o",grid],check=True,env=env)
+        subprocess.run([grid],check=True)
 

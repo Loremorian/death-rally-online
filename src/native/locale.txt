@@ -19,6 +19,8 @@
 Старт|Start|Iniciar|开始
 Сброс|Reset|Reiniciar|重置
 Одиночная гонка с ботами|Solo race with bots|Carrera con bots|单人对战电脑
+ДЕМО (гонка ботов)|DEMO (Bots Play)|DEMO (pilotos IA)|演示（电脑对战）
+Плавное движение ×2 (тест)|Smooth motion ×2 (beta)|Movimiento fluido ×2 (beta)|流畅运动 ×2（测试）
 Заезд|Race|Carrera|比赛
 Рейтинги|Rankings|Clasificación|排行榜
 Как у игроков|Match players|Como el jugador|与玩家相同
@@ -277,3 +279,10 @@ Fun · вне зачёта|Fun · unranked|Fun · sin clasificar|Fun · 不计�
 Применяется со следующего заезда.|Applies from the next race.|Se aplica a partir de la próxima carrera.|从下一场比赛开始生效。
 Улучшенная графика|Enhanced graphics|Gráficos mejorados|增强画质
 Мягкие фары и тени, сглаженные края машин и трассы.|Softer headlights and shadows, smoother cars and track edges.|Faros y sombras más suaves, con bordes suavizados en coches y pistas.|车灯和阴影更柔和，车辆和赛道边缘更平滑。
+Соотношение сторон|Aspect ratio|Relación de aspecto|宽高比
+Разрешение отрисовки|Render resolution|Resolución de renderizado|渲染分辨率
+Классическая|Classic|Clásica|经典
+Показывать FPS|Show FPS|Mostrar FPS|显示帧率
+Журнал диагностики|Debug logs|Registro de diagnóstico|调试日志
+Дождитесь проверки предыдущего карьерного заезда.|Wait for your previous career race to be verified.|Espera la verificación de tu carrera anterior.|请等待上一场生涯赛的结果核实完毕。
+Гонку уже нельзя сбросить.|This race can no longer be reset.|Ya no se puede reiniciar esta carrera.|这场比赛已无法重置。

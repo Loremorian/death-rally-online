@@ -1,5 +1,6 @@
 #include "network.hpp"
 #include "window.hpp"
+#include "demo.hpp"
 #include "menu_art.hpp"
 #include "market_art.hpp"
 #include "locale.hpp"
@@ -55,7 +56,8 @@ enum Id {
     TrackFirst = 100,
     CarFirst = 120,
     PaintFirst = 140,
-    GraphicsTab = 148, WideGraphics, EnhancedGraphics
+    GraphicsTab = 148, AspectFirst, ClassicGraphics = 152, DoubleGraphics, ShowFps = 156, DebugLogs, DirectX,
+    SmoothMotion, Demo
 };
 constexpr UINT NetworkEvent = WM_APP + 1;
 constexpr DWORD lobbyStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
@@ -109,6 +111,11 @@ class Client {
     int resultTrack = 1;
     std::array<J,4> standings;
     bool offlineRace=false;
+    std::optional<DemoSeries> demo;
+    ULONGLONG demoNext=0;
+    int demoLaps=0, demoAspect=0;
+    bool demoEnhanced=false, demoSmooth=false;
+    J demoBotMode;
     int offlineKeys=0;
     HANDLE frameTimer=nullptr;
     std::array<int,20> rivalOrder{};
@@ -135,8 +142,11 @@ class Client {
         return it == std::end(rivals) ? -1 : int(it - std::begin(rivals));
     }
     int driverFace(const J &driver) const {
-        return driver["kind"].string_value() == "bot" ? faceIndex(driver["name"].string_value())
-                   : 20 + std::clamp(driver["avatar"].int_value(),0,6);
+        if(driver["kind"].string_value()!="bot")
+            return 20 + std::clamp(driver["avatar"].int_value(),0,6);
+        const auto &id=driver["rival"];
+        return id.is_number() && id.int_value()>=0 && id.int_value()<20
+            ? id.int_value() : faceIndex(driver["name"].string_value());
     }
     void rememberAvatar(int value) {
         avatar = value;
@@ -159,8 +169,10 @@ class Client {
     int color = 0;
     int paletteIndex=0, garageCar=0, newsPage=0, selectedHeat=0, selectedSupply=-1;
     bool garageSelectActive=false, paintChosen=false, boardRequested=false;
-    bool useWidescreen=false;
-    bool useEnhancedGraphics=false;
+    int aspect = 0;
+    bool enhancedGraphics = false, directX = false, smoothMotion = false;
+    bool showFps = false, debugLogs = false;
+    DiagnosticLog diagnostics;
     string copper;
     Picture tinted[modelCount];
     const BYTE *bodyMask=nullptr;
@@ -253,11 +265,50 @@ class Client {
     }
     void init() {
         std::iota(rivalOrder.begin(), rivalOrder.end(), 0);
-        useWidescreen=pref(L"graphics_widescreen")==L"1";
-        useEnhancedGraphics=pref(L"graphics_enhanced")==L"1";
+        // Only Setup ships this file. User settings, including explicit zeros,
+        // take precedence and are never rewritten by the installer.
+        const auto defaultsFile = runtime / L"setup-graphics.ini";
+        auto graphicsFlag = [&](const wchar_t *key) {
+            const auto saved = pref(key);
+            return saved.empty() ? GetPrivateProfileIntW(L"graphics",key,0,defaultsFile.c_str())==1
+                                 : saved==L"1";
+        };
+        auto savedAspect = pref(L"graphics_aspect"), savedScale = pref(L"graphics_scale");
+        aspect = savedAspect.empty() ? int(pref(L"graphics_widescreen")==L"1") : std::clamp(_wtoi(savedAspect.c_str()),0,2);
+        if (savedScale.empty()) {
+            const auto legacy = pref(L"graphics_enhanced");
+            savedScale = legacy.empty() ? std::to_wstring(GetPrivateProfileIntW(L"graphics",L"graphics_scale",1,defaultsFile.c_str()))
+                                        : (legacy==L"1" ? L"2" : L"1");
+        }
+        const bool oldScale = savedScale==L"4" || savedScale==L"8";
+        enhancedGraphics = savedScale==L"2" || oldScale;
+        if (oldScale) pref(L"graphics_scale",L"2");
+        showFps = graphicsFlag(L"show_fps");
+        directX = graphicsFlag(L"directx11");
+        smoothMotion = graphicsFlag(L"smooth_motion");
+        debugLogs = graphicsFlag(L"debug_logs");
+        diagnostics.enable(debugLogs);
         button(GraphicsTab,L"Графика");
-        button(WideGraphics,L"Поддержка экранов 16:9");
-        button(EnhancedGraphics,L"Улучшенная графика");
+        const wchar_t *aspects[] = {L"4:3", L"16:9", L"21:9"};
+        for (int i=0; i<3; ++i) {
+            captions[AspectFirst+i] = aspects[i];
+            add(AspectFirst+i,L"BUTTON",aspects[i],BS_RADIOBUTTON);
+            SetWindowTheme(h(AspectFirst+i),L"",L"");
+        }
+        captions[ClassicGraphics] = L"Классическая";
+        captions[DoubleGraphics] = L"×2";
+        for (int id : {ClassicGraphics,DoubleGraphics}) {
+            add(id,L"BUTTON",captions[id].c_str(),BS_RADIOBUTTON);
+            SetWindowTheme(h(id),L"",L"");
+        }
+        captions[ShowFps] = L"Показывать FPS";
+        captions[DebugLogs] = L"Журнал диагностики";
+        captions[DirectX] = L"DirectX 11 · VSync";
+        captions[SmoothMotion] = L"Плавное движение ×2 (тест)";
+        for (int id : {ShowFps,DebugLogs,DirectX,SmoothMotion}) {
+            add(id,L"BUTTON",captions[id].c_str(),BS_AUTOCHECKBOX);
+            SetWindowTheme(h(id),L"",L"");
+        }
         art.load(runtime);
         marketArt.load(runtime);
         add(Presence, L"STATIC", L"Онлайн —     ·     Гоняет —", SS_CENTERIMAGE | SS_NOPREFIX);
@@ -304,6 +355,7 @@ class Client {
         button(Start, L"Старт");
         button(Reset, L"Сброс");
         button(Solo, L"Одиночная гонка с ботами");
+        button(Demo,L"ДЕМО (гонка ботов)");
         button(RaceTab, L"Заезд");
         button(ScoresTab, L"Рейтинги");
         button(Continue, L"В лобби");
@@ -356,11 +408,12 @@ class Client {
         initialized = true;
         net.emit = [this](J m) {
             std::lock_guard guard(inboxLock);
+            if (inbox.empty())
+                PostMessageW(main, NetworkEvent, 0, 0);
             if (inbox.size() < 1024)
                 inbox.push_back(std::move(m));
             else
                 net.stop = true;
-            PostMessageW(main, NetworkEvent, 0, 0);
         };
         SetTimer(main, 1, 10, nullptr);
     }
@@ -469,14 +522,14 @@ class Client {
         portraits.clear();
         noticePortraits.clear();
 
-        place(Language, 377, 20, 110, 180);
-        place(GraphicsTab,492,19,115,32);
+        place(Language, 369, 20, 93, 180);
+        place(GraphicsTab,467,19,89,32);
         place(Licenses, 875, 644, 137, 32);
         place(Presence, 211, 19, 165, 32);
         place(RegisteredCount, 211, 46, 240, 20);
-        place(RaceTab, 614, 19, 80, 32);
-        place(ScoresTab, 699, 19, 102, 32);
-        place(GarageTab,806,19,101,32); place(PaperTab,912,19,100,32);
+        place(RaceTab, 679, 19, 65, 32);
+        place(ScoresTab, 749, 19, 94, 32);
+        place(GarageTab,848,19,77,32); place(PaperTab,930,19,82,32);
         enable(GarageTab,online()); enable(PaperTab,online());
         panels.push_back({18, 72, 246, 557});
         if (!online()) {
@@ -495,21 +548,21 @@ class Client {
             for (int id : {Address, Nick, Password, Remember})
                 enable(id, !connecting);
         } else {
-            place(Login, 492, 19, 118, 32);
+            place(Login, 561, 19, 113, 32);
             text(34, 83, 214, 32, language.tr(L"Комнаты"), 2);
             place(Filter, 34, 122, 214, 27);
-            place(Rooms, 34, 158, 214, 336);
+            place(Rooms, 34, 158, 214, 320);
             // Fit twenty complete rows even at the smallest supported window scale.
-            SendMessageW(h(Rooms), LB_SETITEMHEIGHT, 0, std::max(1, (pos(336) - 4) / 20));
+            SendMessageW(h(Rooms), LB_SETITEMHEIGHT, 0, std::max(1, (pos(320) - 4) / 20));
             if (visibleRooms.empty())
-                text(34, 496, 214, 18, language.tr(L"Подходящих комнат нет"), 1, muted);
+                text(34, 479, 214, 18, language.tr(L"Подходящих комнат нет"), 1, muted);
             if (joined() || atBoard())
-                place(Leave, 34, 517, 214, 29);
+                place(Leave, 34, 502, 214, 27);
             else
-                place(Join, 34, 517, 214, 29);
-            place(Title, 34, 551, 214, 26);
-            place(Create, 34, 582, 214, 28);
-            place(RoomType, 34, 613, 214, 28);
+                place(Join, 34, 502, 214, 27);
+            place(Title, 34, 534, 214, 26);
+            place(Create, 34, 565, 214, 25);
+            place(RoomType, 34, 594, 214, 25);
             enable(Create, !joined() && !atBoard());
             enable(RoomType, !joined() && !atBoard());
             enable(Title, !joined() && !atBoard());
@@ -524,13 +577,26 @@ class Client {
         if (page==Page::Graphics) {
             panels.push_back({276,72,736,557});
             text(303,96,670,42,language.tr(L"Графика"),2);
-            place(WideGraphics,303,177,584,44);
-            label(h(WideGraphics),(useWidescreen?wstring(L"☑ "):wstring(L"☐ "))+language.tr(L"Поддержка экранов 16:9"));
-            text(303,251,665,62,language.tr(L"Широкий экран показывает больше трассы при прежнем размере приборов."),0,muted,DT_WORDBREAK);
-            place(EnhancedGraphics,303,335,584,44);
-            label(h(EnhancedGraphics),(useEnhancedGraphics?wstring(L"☑ "):wstring(L"☐ "))+language.tr(L"Улучшенная графика"));
-            text(303,401,665,62,language.tr(L"Мягкие фары и тени, сглаженные края машин и трассы."),0,muted,DT_WORDBREAK);
-            text(303,486,665,42,language.tr(L"Применяется со следующего заезда."),0,muted);
+            text(303,157,665,30,language.tr(L"Соотношение сторон"),0,gold);
+            for (int i=0; i<3; ++i) {
+                place(AspectFirst+i,305+142*i,196,134,30);
+                check(AspectFirst+i,aspect==i);
+            }
+            text(303,261,665,30,language.tr(L"Разрешение отрисовки"),0,gold);
+            place(ClassicGraphics,305,300,196,30);
+            place(DoubleGraphics,514,300,100,30);
+            check(ClassicGraphics,!enhancedGraphics);
+            check(DoubleGraphics,enhancedGraphics);
+            text(303,349,665,38,language.tr(L"Применяется со следующего заезда."),0,muted);
+            place(ShowFps,305,428,300,34);
+            place(DebugLogs,305,476,480,34);
+            place(DirectX,305,524,480,34);
+            place(SmoothMotion,305,572,630,34);
+            check(SmoothMotion,smoothMotion);
+            enable(SmoothMotion,enhancedGraphics);
+            check(DirectX,directX);
+            check(ShowFps,showFps);
+            check(DebugLogs,debugLogs);
         }
         else if (page == Page::Market) layoutMarket();
         else if (page == Page::Garage) layoutGarage();
@@ -548,24 +614,22 @@ class Client {
                 enable(AvatarFirst+i,!connecting && (!joined() || waiting()));
             }
             place(Continue,794,553,185,40);
-            label(h(Continue),language.tr(L"В лобби"));
         } else if (page == Page::Results) {
             panels.push_back({276, 72, 736, 557});
             text(306, 96, 665, 40, language.tr(L"Результаты заезда"), 2);
             text(306, 146, 650, 36, tracks[resultTrack - 1], 0, gold);
             if(resultFun) text(660,146,323,36,language.tr(L"Fun · вне зачёта"),0,gold,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
             for (int i = 0; i < 4; ++i) {
-                int y = 213 + 72*i;
+                int y = 200 + 80*i;
                 const auto &driver = standings[i];
                 auto name = wide(driver["name"].string_value());
                 auto tint = i == 0 ? gold : ink;
                 text(308, y, 64, 36, std::to_wstring(i + 1), 2, tint);
-                portraits.emplace_back(rect(353,y-7,50,50), driverFace(driver));
-                text(416, y, 314, 36, name, 2, tint);
+                portraits.emplace_back(rect(352,y-19,74,74), driverFace(driver));
+                text(446, y, 286, 36, name, 2, tint);
                 text(742, y, 226, 36, language.tr(driver["kind"].string_value() == "bot" ? L"Бот" : L"Игрок"), 0, muted);
             }
             place(Continue, 794, 553, 185, 40);
-            label(h(Continue),language.tr(receipt.is_object()?L"В мастерскую":L"В лобби"));
             if(joined() && room["rematch"].bool_value()) {
                 place(Rematch,595,553,180,40);
                 enable(Rematch,!ready);
@@ -667,7 +731,9 @@ class Client {
                 enable(Reset, admin());
                 place(Solo, 674, 644, 193, 32);
             } else {
-                place(Solo, 733, 565, 262, 38);
+                place(Solo,733,526,262,39);
+                place(Demo,733,574,262,39);
+                enable(Demo,!connecting && !engine && !atBoard());
             }
             enable(Solo, !randomGrid && !connecting && !engine && (!joined() || waiting()));
             for (int id : std::initializer_list<int>{Laps, Mode, Motor, Tires, Armour, Mines, Spikes, SameCars})
@@ -687,6 +753,10 @@ class Client {
             }
         }
         int statusX = online() ? 292 : 22;
+        if(ui.at(Continue).show) {
+            const auto back=language.tr(page==Page::Results && receipt.is_object()?L"В мастерскую":L"В лобби");
+            if(caption(h(Continue))!=back) label(h(Continue),back);
+        }
         int statusRight = joined() && page == Page::Race ? 668 : 862;
         text(statusX, 642, statusRight - statusX, 42, language.tr(notice), 0, ink, DT_WORDBREAK);
         for (auto &[id, n] : ui) {
@@ -731,7 +801,14 @@ class Client {
                 fill(dc,stripe,RGB(p[0]*255/63,p[1]*255/63,p[2]*255/63));
             }
         }
-        for (const auto &[bounds,index] : portraits) art.portrait(dc,bounds,index);
+        for (const auto &[bounds,index] : portraits) {
+            art.portrait(dc,bounds,index);
+            if(page==Page::Results) {
+                RECT frame=bounds;
+                InflateRect(&frame,1,1);
+                outline(dc,frame,bounds.top==portraits.front().first.top?gold:edge);
+            }
+        }
         for (const auto &[bounds,reaper] : noticePortraits) marketArt.portrait(dc,bounds,reaper);
         SetBkMode(dc, TRANSPARENT);
         for (auto &t : words) {
@@ -906,11 +983,15 @@ class Client {
         net.send(Obj{{"type","profile"}, {"name",profileQuery}});
         layout();
     }
-    void showPlaces(const std::array<int,4> &places) {
+    bool orderPlaces(const std::array<int,4> &places) {
         if (grid.array_items().size() != 4 || std::set<int>(places.begin(), places.end()) != std::set<int>{1,2,3,4})
-            return;
+            return false;
         for (int i = 0; i < 4; ++i)
             standings[places[i] - 1] = grid[i];
+        return true;
+    }
+    void showPlaces(const std::array<int,4> &places) {
+        if(!orderPlaces(places)) return;
         page = Page::Results;
         notice = L"Финиш!";
         if (IsIconic(main)) ShowWindow(main, SW_RESTORE);
@@ -935,6 +1016,11 @@ class Client {
     }
     void closeRace() {
         view.reset();
+        if(demo) {
+            demo.reset();
+            demoNext=0;
+            notice.clear();
+        }
         offlineRace=false; offlineKeys=0;
         engine.reset();
         match.clear();
@@ -1012,6 +1098,61 @@ class Client {
         settings["bot_cars"] = models;
         return chosen;
     }
+    void demoResults() {
+        view->showResults([&](HDC dc,int w,int h) {
+            // Same 320 x 200 safe area and pixel aspect for every race viewport.
+            int s=h/200;
+            auto box=[=](int x,int y,int width,int height)->RECT {
+                int left=(w-320*s)/2+x*s;
+                return {left,y*s,left+width*s,(y+height)*s};
+            };
+            art.background(dc,{0,0,w,h});
+            art.logo(dc,box(70,5,180,17));
+            art.tileName(dc,box(16,26,288,13),L"DEMO  /  "+wstring(tracks[resultTrack-1]));
+            for(int i=0;i<4;++i) {
+                int y=43+i*38;
+                auto rim=i==0?gold:edge;
+                fill(dc,box(41,y,238,36),RGB(19,8,6));
+                fill(dc,box(78,y,43,36),rim);
+                art.portrait(dc,box(79,y+1,41,34),driverFace(standings[i]));
+                art.tileName(dc,box(45,y+10,29,16),std::to_wstring(i+1));
+                art.tileName(dc,box(126,y+10,148,16),wide(standings[i]["name"].string_value()));
+            }
+        });
+        demoNext=GetTickCount64()+4000;
+        diagnostics.write("demo standings portraits=4");
+    }
+    void nextDemoRace() {
+        demoNext=0;
+        if(!demo) {
+            music.close();
+            musicAttempted=false;
+            offlineRace=true;
+            offlineKeys=0;
+            engine=std::make_unique<Engine>();
+            demo.emplace();
+            demoLaps=val("laps");
+            demoBotMode=cfg.at("bot_mode");
+            demoAspect=aspect;
+            demoEnhanced=enhancedGraphics;
+            demoSmooth=smoothMotion;
+        }
+        auto race=demo->next(random,demoLaps,demoBotMode);
+        int track=race["settings"]["track"].int_value();
+        resultTrack=track;
+        grid=race["slots"];
+        engine->start(runtime,race,"",demoAspect,demoEnhanced,demoSmooth,true);
+        wstring title=L"DEMO · "+wstring(tracks[track-1])+L" · Esc";
+        if(view) view->nextDemoTrack(title);
+        else view=std::make_unique<RaceView>(*engine,showFps,directX,diagnostics,title,
+            language.tr(L"Загрузка трассы…"),[](int){},
+            [this](){PostMessageW(main,WM_APP+4,0,0);});
+        diagnostics.write("demo started track="+std::to_string(track)+" bots=4 car="+
+                          std::to_string(race["settings"]["car"].int_value())+" neighbours="+
+                          race["settings"]["bot_cars"].dump());
+        notice=title;
+        layout();
+    }
     void soloRace() {
         string nick = upper(utf8(caption(h(Nick))));
         if (nick.empty() || nick.size() > 11 ||
@@ -1033,8 +1174,8 @@ class Client {
         resultTrack=val("track");
         engine=std::make_unique<Engine>();
         Obj local{{"slots",slots},{"id","offline"},{"settings",raceSettings},{"seed",int(random()&INT_MAX)}};
-        engine->start(runtime,local,"",useWidescreen,useEnhancedGraphics);
-        view=std::make_unique<RaceView>(*engine,L"DreeRally — "+wstring(tracks[resultTrack-1]),
+        engine->start(runtime,local,"",aspect,enhancedGraphics,smoothMotion);
+        view=std::make_unique<RaceView>(*engine,showFps,directX,diagnostics,L"DreeRally — "+wstring(tracks[resultTrack-1]),
             language.tr(L"Загрузка трассы…"),[this](int keys){offlineKeys=keys;},
             [this](){PostMessageW(main,WM_APP+4,0,0);});
         notice = L"Одиночная гонка · " + wstring(tracks[val("track") - 1]);
@@ -1109,15 +1250,33 @@ class Client {
             id = Join;
         else if (code != BN_CLICKED)
             return;
-        if (id==GraphicsTab || id==WideGraphics || id==EnhancedGraphics) {
-            if(id==GraphicsTab) page=Page::Graphics;
-            else if(id==WideGraphics) {
-                useWidescreen=!useWidescreen;
-                pref(L"graphics_widescreen",useWidescreen?L"1":L"0");
-            } else {
-                useEnhancedGraphics=!useEnhancedGraphics;
-                pref(L"graphics_enhanced",useEnhancedGraphics?L"1":L"0");
-            }
+        if (id==GraphicsTab) {
+            page=Page::Graphics;
+            layout();
+            return;
+        }
+        if (id>=AspectFirst && id<AspectFirst+3) {
+            aspect=id-AspectFirst;
+            pref(L"graphics_aspect",std::to_wstring(aspect));
+            layout();
+            return;
+        }
+        if (id==ClassicGraphics || id==DoubleGraphics) {
+            enhancedGraphics=id==DoubleGraphics;
+            pref(L"graphics_scale",enhancedGraphics?L"2":L"1");
+            layout();
+            return;
+        }
+        if (id==ShowFps || id==DebugLogs || id==DirectX || id==SmoothMotion) {
+            smoothMotion=checked(SmoothMotion);
+            pref(L"smooth_motion",smoothMotion?L"1":L"0");
+            directX=checked(DirectX);
+            pref(L"directx11",directX?L"1":L"0");
+            showFps=checked(ShowFps);
+            debugLogs=checked(DebugLogs);
+            pref(L"show_fps",showFps?L"1":L"0");
+            pref(L"debug_logs",debugLogs?L"1":L"0");
+            diagnostics.enable(debugLogs);
             layout();
             return;
         }
@@ -1178,6 +1337,10 @@ class Client {
             net.send(Obj{{"type", id == Leave ? "leave" : id == Reset ? "reset" : "start"}});
             return;
         }
+        if(id==Demo && page==Page::Race && !connecting && !engine && !joined() && !atBoard()) {
+            nextDemoRace();
+            return;
+        }
         if (id == Solo && !connecting && !engine && (!joined() || waiting())) {
             soloRace();
             return;
@@ -1233,10 +1396,12 @@ class Client {
         string internal = m["_event"].string_value(), kind = m["type"].string_value();
         if (internal == "latency") {
             latency = m["ms"].int_value();
+            diagnostics.latency = latency;
             showPing();
             return;
         }
         if (internal == "closed") {
+            diagnostics.write("connection closed");
             boardRequested=false;
             meet=garage=paper=serverStats=receipt=J{};
             if (page==Page::Market || page==Page::Garage || page==Page::Newspaper || page==Page::Stats) page=Page::Race;
@@ -1264,6 +1429,7 @@ class Client {
             return;
         }
         if (kind == "welcome") {
+            diagnostics.write("connected");
             newAccount = m["created"].bool_value();
             liveDirectory = m["presence"].is_object();
             showPresence(m["presence"]);
@@ -1324,6 +1490,7 @@ class Client {
             rooms = m["rooms"];
             updateRooms();
         } else if (kind == "lobby") {
+            if(demo) closeRace();
             bool entering = !joined(), wasRacing = engine && !offlineRace;
             if (entering && !liveDirectory) {
                 rooms = Arr{};
@@ -1375,7 +1542,7 @@ class Client {
             }
             if (entering)
                 customPreset = false;
-            if(entering && paintChosen && !careerRoom()) net.send(Obj{{"type","paint"},{"paint",paletteIndex}});
+            if(entering && waiting() && paintChosen && !careerRoom()) net.send(Obj{{"type","paint"},{"paint",paletteIndex}});
             if(entering && !paintChosen) {
                 paletteIndex=paint_index[color]; recolor();
                 SendMessageW(h(PaintSlider),TBM_SETPOS,TRUE,paletteIndex);
@@ -1383,19 +1550,24 @@ class Client {
         } else if (kind == "countdown")
             notice = L"Все готовы. Старт через " +
                      std::to_wstring((int)std::ceil(m["seconds"].number_value())) + L" с.";
-        else if (kind == "match") {
+        else if (kind == "match" || kind == "result_pending") {
             closeRace();
-            music.close();
             grid = m["slots"];
             resultFun=m["settings"]["unlimited_mines"].int_value() || m["settings"]["unlimited_turbo"].int_value();
             receipt=J{};
             resultTrack = index_of(m["settings"]["track"], 1, trackCount);
             page = Page::Race;
             match = m["id"].string_value();
+            if (kind == "result_pending") {
+                notice=L"Сервер проверяет результат…";
+                layout();
+                return;
+            }
+            music.close();
             engine = std::make_unique<Engine>();
-            engine->start(runtime,m,player,useWidescreen,useEnhancedGraphics);
+            engine->start(runtime,m,player,aspect,enhancedGraphics,smoothMotion);
             view = std::make_unique<RaceView>(
-                *engine,
+                *engine, showFps, directX, diagnostics,
                 L"DreeRally — " + caption(h(Nick)) + L" — " +
                     tracks[index_of(m["settings"]["track"], 1, trackCount) - 1],
                 language.tr(L"Загрузка трассы…"),
@@ -1418,7 +1590,7 @@ class Client {
                 engine->input(m);
             return;
         } else if (kind == "finish") {
-            if (engine && m["id"].string_value() == match) {
+            if (!offlineRace && !match.empty() && m["id"].string_value() == match) {
                 std::array<int,4> places{};
                 for (int i = 0; i < 4; ++i)
                     places[i] = index_of(m["cars"][i][3], 1, 4);
@@ -1456,6 +1628,7 @@ class Client {
                     SendMessageW(h(id), LB_ADDSTRING, 0, (LPARAM)language.tr(L"Пока нет результатов").c_str());
             }
         } else if (kind == "race_error" || kind == "error") {
+            diagnostics.write(kind);
             creating.reset();
             if (kind == "error" && m["code"].string_value() == "client_version") {
                 auto message = language.tr(L"Версия клиента устарела. Нужная версия:") + L" " +
@@ -1480,6 +1653,11 @@ class Client {
     }
     void poll() {
         if(engine && view) {
+            if(demo && demoNext) {
+                if(GetTickCount64()>=demoNext) nextDemoRace();
+                else view->retryResults();
+                return;
+            }
             if(offlineRace) engine->advanceSolo(offlineKeys);
             std::array<int,4> places{};
             engine->poll([&](J p){
@@ -1487,11 +1665,17 @@ class Client {
                 else if(p["type"].string_value()=="done")
                     for(int i=0;i<4;++i) places[i]=p["cars"][i][3].int_value();
             });
-            if(places[0]) {closeRace();showPlaces(places);}
-            else if(engine->shown) {
+            if(demo && (places[0] || engine->shown>70*(60+120*demoLaps))) {
+                diagnostics.write("demo ended tick="+std::to_string(engine->shown));
+                if(orderPlaces(places)) demoResults();
+                else nextDemoRace();
+            }
+            else if(places[0]) {closeRace();showPlaces(places);}
+            else if(view->paintDue() && engine->displayPending() && IsWindowVisible(view->hwnd) && !IsIconic(view->hwnd)) {
                 InvalidateRect(view->hwnd,nullptr,FALSE);
                 UpdateWindow(view->hwnd);
             }
+            if(engine) engine->finishScale();
         }
         if (!engine && !musicAttempted) {
             refreshMusic();
@@ -1531,6 +1715,10 @@ class Client {
         case WM_CTLCOLORLISTBOX:
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN:
+            // Owner draw fills the entire button. Avoid erasing it with the
+            // edit-field brush during a layout/paint transition.
+            if(msg==WM_CTLCOLORBTN && (GetWindowLongW((HWND)l,GWL_STYLE)&BS_TYPEMASK)==BS_OWNERDRAW)
+                return (LRESULT)GetStockObject(NULL_BRUSH);
             if (GetDlgCtrlID((HWND)l) == Presence || GetDlgCtrlID((HWND)l) == Ping || GetDlgCtrlID((HWND)l) == Account || GetDlgCtrlID((HWND)l) == RegisteredCount) {
                 SetTextColor((HDC)w, muted);
                 SetBkColor((HDC)w, canvas);
@@ -1573,7 +1761,9 @@ class Client {
         case WM_APP+5:
             poll(); return 0;
         case WM_TIMER:
-            if (w == 1 && (!engine || !frameTimer))
+            // Windows runs a nested message loop during interactive move/resize.
+            // Keep processing inputs and checkpoints while the main timer is suspended.
+            if (w == 1 && (!engine || !frameTimer || (view && view->moving)))
                 poll();
             return 0;
         case WM_CLOSE:
@@ -1665,12 +1855,12 @@ public:
         frameTimer=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_ALL_ACCESS);
         if(!frameTimer) frameTimer=CreateWaitableTimerW(nullptr,FALSE,nullptr);
         using Clock=std::chrono::steady_clock;
-        const auto period=std::chrono::nanoseconds(1000000000/165);
         auto next=Clock::now();
         for(;;) {
             if(engine && frameTimer) {
                 auto now=Clock::now();
                 if(now>=next) {
+                    const auto period=std::chrono::nanoseconds(1000000000/(view?view->presentationHz()*view->pollsPerFrame():165));
                     SendMessageW(main,WM_APP+5,0,0);
                     next+=period;
                     if(next<=now) next=now+period;
@@ -1702,6 +1892,10 @@ public:
                         if(IsWindowEnabled(h(HeatFirst+choice))) action(HeatFirst+choice,BN_CLICKED);
                         continue;
                     }
+                    if (page==Page::Graphics && id>=AspectFirst && id<=SmoothMotion) {
+                        SendMessageW(msg.hwnd,BM_CLICK,0,0);
+                        continue;
+                    }
                     if (page==Page::Results && id!=Rematch) {
                         action(Continue,BN_CLICKED);
                         continue;
@@ -1716,8 +1910,31 @@ public:
                     }
                     wchar_t cls[32]{};
                     GetClassNameW(msg.hwnd,cls,32);
+                    const bool textEntry = wcscmp(cls,L"Edit")==0 ||
+                        (wcscmp(cls,L"ComboBox")==0 && SendMessageW(msg.hwnd,CB_GETDROPPEDSTATE,0,0));
+                    const bool roomAction = msg.hwnd==main || id==Ready || id==Start || id==RoundStart ||
+                        (id>=TrackFirst && id<TrackFirst+trackCount) || (id>=CarFirst && id<CarFirst+modelCount) ||
+                        wcscmp(cls,L"Button")!=0;
+                    if (page==Page::Race && joined() && !engine && !textEntry && roomAction) {
+                        if (IsWindowVisible(h(RoundStart)) && IsWindowEnabled(h(RoundStart))) action(RoundStart,BN_CLICKED);
+                        else if (IsWindowVisible(h(Start)) && IsWindowEnabled(h(Start)) && ready) action(Start,BN_CLICKED);
+                        else if (!ready && IsWindowVisible(h(Ready)) && IsWindowEnabled(h(Ready))) action(Ready,BN_CLICKED);
+                        if (IsWindowVisible(h(Ready)) || IsWindowVisible(h(RoundStart))) continue;
+                    }
                     if (wcscmp(cls,L"Button")==0 && IsWindowEnabled(msg.hwnd)) {
                         SendMessageW(msg.hwnd,BM_CLICK,0,0);
+                        continue;
+                    }
+                }
+                if (page==Page::Graphics && msg.wParam>=VK_LEFT && msg.wParam<=VK_DOWN) {
+                    const bool isAspect=id>=AspectFirst && id<AspectFirst+3;
+                    const bool isQuality=id==ClassicGraphics || id==DoubleGraphics;
+                    if (isAspect || isQuality) {
+                        const int first=isAspect?AspectFirst:ClassicGraphics, count=isAspect?3:2;
+                        const int step=msg.wParam==VK_LEFT || msg.wParam==VK_UP ? -1 : 1;
+                        const int next=first+(id-first+step+count)%count;
+                        action(next,BN_CLICKED);
+                        SetFocus(h(next));
                         continue;
                     }
                 }
